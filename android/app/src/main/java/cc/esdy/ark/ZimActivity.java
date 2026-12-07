@@ -17,6 +17,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
@@ -26,11 +30,11 @@ import org.kiwix.libzim.SearchIterator;
 import org.kiwix.libzim.Searcher;
 import org.kiwix.libzim.SuggestionItem;
 import org.kiwix.libzim.SuggestionIterator;
+import org.kiwix.libzim.SuggestionSearch;
 import org.kiwix.libzim.SuggestionSearcher;
 
 /** Reads one ZIM archive offline, with title suggestions and full-text search. */
 public class ZimActivity extends ArkActivity {
-    private Archive archive; // kept alive while the WebView reads from it
     private WebView web;
     private View contents;
     private boolean contentsOpen;
@@ -39,6 +43,12 @@ public class ZimActivity extends ArkActivity {
     private ZimWebClient client;
     private ArkUi ui;
     private EditText query;
+    /** Searches and PDF copies run here, so a large archive can't freeze the screen. */
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    /** Bumped by every search; results that arrive for an older search are dropped. */
+    private int searchGeneration;
+    /** Copies of PDFs taken out of archives are kept this long, then removed. */
+    static final long PDF_COPY_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -107,8 +117,8 @@ public class ZimActivity extends ArkActivity {
         setContentView(root);
         BackCompat.register(this, this::handleBack);
         try {
-            archive = new Archive(f.getAbsolutePath());
-            client = new ZimWebClient(archive);
+            // The client owns the archive from here: every read goes through it, and onDestroy closes it.
+            client = new ZimWebClient(new Archive(f.getAbsolutePath()));
             client.onPdf = this::openPdf;
             client.darkPages = ui.dark;
             client.onPageFinished = () -> {
@@ -125,58 +135,94 @@ public class ZimActivity extends ArkActivity {
         }
         query.setOnEditorActionListener((v, id, ev) -> { search(query.getText().toString()); return true; });
         root.requestFocus();
+        worker.execute(this::removeOldPdfCopies);
     }
 
     private void search(String text) {
         results.removeAllViews();
-        if (text.trim().isEmpty() || archive == null) { resultsScroll.setVisibility(View.GONE); return; }
+        final int generation = ++searchGeneration;
+        if (text.trim().isEmpty() || client == null) { resultsScroll.setVisibility(View.GONE); return; }
         query.clearFocus();
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(query.getWindowToken(), 0);
-        int n = 0;
-        // libzim's Java binding can report hasNext() on an empty result set and then throw while reading the
-        // entry ("Cannot get entry for end iterator"); zimgit archives, which have no title index, do this.
-        // Treat that as the end of the list, log it, and keep the search usable.
-        try {
-            if (archive.hasFulltextIndex()) {
-                Search s = new Searcher(archive).search(new Query(text));
-                SearchIterator it = s.getResults(0, 25);
-                while (it.hasNext()) {
-                    try {
-                        it.next();
-                        addResult(it.getTitle(), it.getPath());
-                        n++;
-                    } catch (RuntimeException end) {
-                        android.util.Log.w("EstudelyArk", "full-text results ended early", end);
-                        break;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            android.util.Log.w("EstudelyArk", "full-text search failed", e);
-        }
-        if (n == 0) { // fall back to title suggestions
-            try {
-                SuggestionIterator it = new SuggestionSearcher(archive).suggest(text).getResults(0, 25);
-                while (it.hasNext()) {
-                    try {
-                        SuggestionItem s = it.next();
-                        addResult(s.getTitle(), s.getPath());
-                        n++;
-                    } catch (RuntimeException end) {
-                        android.util.Log.w("EstudelyArk", "suggestions ended early", end);
-                        break;
-                    }
-                }
-            } catch (Exception e) {
-                android.util.Log.w("EstudelyArk", "suggestion search failed", e);
-            }
-        }
-        if (n == 0) addResult("Nothing found. Try another word.", null);
+        addResult("Searching…", null, false);
         resultsScroll.setVisibility(View.VISIBLE);
+        // Full-text search in a large archive (Wikipedia is 3.5 GB) can take a while on a slow phone. On the main
+        // thread the whole screen stopped responding until it finished.
+        worker.execute(() -> {
+            List<Result> found = find(text);
+            runOnUiThread(() -> {
+                if (generation != searchGeneration || isDestroyed()) return;
+                results.removeAllViews();
+                for (Result r : found) addResult(r.title, r.path, r.pdf);
+                if (found.isEmpty()) addResult("Nothing found. Try another word.", null, false);
+            });
+        });
     }
 
-    private void addResult(String title, String path) {
+    private static final class Result {
+        final String title, path;
+        final boolean pdf;
+        Result(String title, String path, boolean pdf) { this.title = title; this.path = path; this.pdf = pdf; }
+    }
+
+    /** Full-text results, or title suggestions when there are none. Runs on the worker thread. */
+    private List<Result> find(String text) {
+        List<Result> found = new ArrayList<>();
+        try {
+            client.read(a -> {
+                // libzim's Java binding can report hasNext() on an empty result set and then throw while reading the
+                // entry ("Cannot get entry for end iterator"); zimgit archives, which have no title index, do this.
+                // Treat that as the end of the list, log it, and keep the search usable.
+                try {
+                    if (a.hasFulltextIndex()) {
+                        Searcher searcher = new Searcher(a);
+                        Search s = searcher.search(new Query(text));
+                        SearchIterator it = s.getResults(0, 25);
+                        try {
+                            while (it.hasNext()) {
+                                try {
+                                    it.next();
+                                    found.add(new Result(it.getTitle(), it.getPath(), ZimWebClient.isPdf(a, it.getPath())));
+                                } catch (RuntimeException end) {
+                                    android.util.Log.w("EstudelyArk", "full-text results ended early", end);
+                                    break;
+                                }
+                            }
+                        } finally { it.dispose(); s.dispose(); searcher.dispose(); }
+                    }
+                } catch (Exception e) {
+                    android.util.Log.w("EstudelyArk", "full-text search failed", e);
+                }
+                if (found.isEmpty()) { // fall back to title suggestions
+                    try {
+                        SuggestionSearcher searcher = new SuggestionSearcher(a);
+                        SuggestionSearch s = searcher.suggest(text);
+                        SuggestionIterator it = s.getResults(0, 25);
+                        try {
+                            while (it.hasNext()) {
+                                try {
+                                    SuggestionItem item = it.next();
+                                    found.add(new Result(item.getTitle(), item.getPath(), ZimWebClient.isPdf(a, item.getPath())));
+                                } catch (RuntimeException end) {
+                                    android.util.Log.w("EstudelyArk", "suggestions ended early", end);
+                                    break;
+                                }
+                            }
+                        } finally { it.dispose(); s.dispose(); searcher.dispose(); }
+                    } catch (Exception e) {
+                        android.util.Log.w("EstudelyArk", "suggestion search failed", e);
+                    }
+                }
+                return null;
+            }, null);
+        } catch (Exception e) {
+            android.util.Log.w("EstudelyArk", "search failed", e);
+        }
+        return found;
+    }
+
+    private void addResult(String title, String path, boolean pdf) {
         if (results.getChildCount() > 0) results.addView(ui.divider());
         TextView result = ui.text(title, 16, path != null ? ui.blue : ui.muted, false);
         result.setMinHeight(ui.dp(52));
@@ -186,31 +232,55 @@ public class ZimActivity extends ArkActivity {
             resultsScroll.setVisibility(View.GONE);
             // A result can itself be a PDF (some archives index their attachments). The WebView can't show one,
             // so hand it to the PDF viewer as a tapped link inside a page would be.
-            if (isPdf(path)) openPdf(path);
+            if (pdf) openPdf(path);
             else web.loadUrl("https://" + ZimWebClient.HOST + "/" + Uri.encode(path, "/"));
         });
         results.addView(result);
     }
 
-    private boolean isPdf(String path) {
-        try {
-            return archive != null && archive.hasEntryByPath(path)
-                    && archive.getEntryByPath(path).getItem(true).getMimetype().startsWith("application/pdf");
-        } catch (Exception e) { return false; }
+    /** Copies a PDF out of the archive to the cache (on the worker thread) and opens it in the PDF viewer. */
+    private void openPdf(String path) {
+        if (client == null) return;
+        worker.execute(() -> {
+            try {
+                byte[] data = client.read(a -> a.getEntryByPath(path).getItem(true).getData().getData(), null);
+                if (data == null) return;
+                File dir = new File(getCacheDir(), "zim-pdf");
+                dir.mkdirs();
+                File out = new File(dir, path.replaceAll("[^A-Za-z0-9._-]", "_"));
+                java.nio.file.Files.write(out.toPath(), data);
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) startActivity(new android.content.Intent(this, PdfActivity.class).putExtra("path", out.getAbsolutePath()));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) android.widget.Toast.makeText(this, "Could not open the PDF: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
-    /** Copies a PDF out of the archive to the cache and opens it in the PDF viewer. */
-    private void openPdf(String path) {
-        try {
-            byte[] data = archive.getEntryByPath(path).getItem(true).getData().getData();
-            File dir = new File(getCacheDir(), "zim-pdf");
-            dir.mkdirs();
-            File out = new File(dir, path.replaceAll("[^A-Za-z0-9._-]", "_"));
-            java.nio.file.Files.write(out.toPath(), data);
-            startActivity(new android.content.Intent(this, PdfActivity.class).putExtra("path", out.getAbsolutePath()));
-        } catch (Exception e) {
-            android.widget.Toast.makeText(this, "Could not open the PDF: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+    /** Removes PDF copies older than a day, so the cache doesn't keep every PDF ever opened from an archive. */
+    private void removeOldPdfCopies() {
+        File[] copies = new File(getCacheDir(), "zim-pdf").listFiles();
+        if (copies == null) return;
+        long cutoff = System.currentTimeMillis() - PDF_COPY_MAX_AGE_MS;
+        for (File f : copies) if (f.isFile() && f.lastModified() < cutoff && !f.delete()) android.util.Log.w("EstudelyArk", "could not remove " + f);
+    }
+
+    @Override protected void onDestroy() {
+        searchGeneration++;
+        worker.shutdownNow();
+        if (web != null) {
+            if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
+            web.stopLoading();
+            web.destroy();
         }
+        // The archive held its file open and its caches in native memory for as long as the app ran. Free it once
+        // any search or page request still reading it has finished; that can take a moment, so not on this thread.
+        ZimWebClient closing = client;
+        if (closing != null) new Thread(closing::close, "zim-close").start();
+        super.onDestroy();
     }
 
     /** Android 8-12 path; Android 13+ back gestures go through BackCompat (OnBackInvokedCallback). */
