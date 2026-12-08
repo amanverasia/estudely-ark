@@ -22,7 +22,7 @@ tools/lt-venv/bin/python scripts/make_torrent.py release/Estudely-Ark-v1.0-2026-
 
 ## Android app
 
-Download: [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or [GitHub releases](https://github.com/amanverasia/estudely-ark/releases/latest) (current: 2.1.3). An F-Droid listing is under review. Android 8.0 or newer. Signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`.
+Download: [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or [GitHub releases](https://github.com/amanverasia/estudely-ark/releases/latest) (current: 2.1.3). An F-Droid listing is planned for early 2027. Android 8.0 or newer. Signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`.
 
 The app (`cc.esdy.ark`, source in `android/`, Java with libkiwix, libtorrent4j and BouncyCastle) downloads the chosen subjects of the v1 torrent, checks every file against the signed manifest with the release key built into the app, and reads them offline: ZIM archives with full-text search, PDFs, and the India map with place search. Downloads wait for Wi-Fi unless the user allows mobile data; sharing is opt-in (Wi-Fi and charging only).
 
