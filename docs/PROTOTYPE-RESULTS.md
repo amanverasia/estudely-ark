@@ -314,3 +314,47 @@ Built on a second machine (JDK 21, SDK 36; version codes 2130–2133): **34/34 J
   - `PdfActivity` regression (`en_wtnd_2025_01.pdf`): Next to page 3, `+`/`−` zoom, and restoring `Page 3 of 16` on reopen all pass.
   - Offline Map of India (`delhi.pmtiles`, 34.4 MB > 32 MiB cap, packed `fonts/glyphs.bin`): renders Delhi tiles and labels cleanly (`state {"err":"","w":411,"h":783,"gl":true,"bar":10}`, 8 HTTP `206` responses via `ark-range`).
   - Three open → search → Back cycles kept the same process alive with **0** iterator errors/warnings, crashes, Scudo aborts, or ANRs across 19,855 logcat lines.
+
+## Next features: library-wide search and continue reading (8 Dec 2026)
+
+Branch `next/android-features`, built on a second machine (JDK 21, SDK 36): **42/42 JVM tests** pass (new `ReadingHistoryTest` 4, `LibraryEngineTest` 3), debug lint 0 errors. Verified on the `ark-test` emulator (Android 16 x86_64, `ark-test` AVD created for this) with a real `devdocs_en_python_2026-10.zim` placed as a saved subject.
+
+- **Library-wide search** (`LibrarySearchActivity`, `ZimSearch`): bookshelf search bar → one search across every READY archive, each opened, searched and closed in turn on a worker thread. "asyncio" gave 8 results from the Python Docs archive, grouped under the subject, with progress ("Searching 1 of 1 subjects…") and a final count; tapping a result opened that exact article in `ZimActivity`. PDF results are skipped (they need extracting before they can open).
+- **Continue reading** (`ReadingHistory`): the reader records the article on screen (archive path, title, entry path) in the `library` prefs, one entry per archive, max 20. The bookshelf shows the three newest with a "Continue reading" section; tapping reopens the exact article. Verified in-session: reader → back → row appears/updates without restarting the app. `LibraryEngine.moveLibrary()` rewrites the saved paths after a move.
+- The bookshelf only rebuilt on library state changes, so a returned-from reader did not refresh the row; `MainActivity.onResume` now compares a cheap history token and re-renders.
+
+## Import from USB or SD card (8 Dec 2026)
+
+Aman answered the design's open questions (strict full-pack match, never unsigned, subjects only, nothing pre-checked, Settings + empty Library, always read back, cloud pickers with a warning, release the grant): see `docs/IMPORT-FROM-STORAGE.md`.
+
+Implemented `PackImport` (pure Java: signature pinning, strict manifest validation, torrent compatibility, planning, copy), `SafPackSource` (read-only SAF tree), `ImportService` (foreground copy), `LibraryEngine.torrentIndex/importAllowed/markImported`, the subject sheet and progress in `MainActivity`, and the manifest service entry. Built on a second machine: **75/75 JVM tests** (34 new: manifest, plan, copy, SSH fixture), debug lint 0 errors.
+
+Emulator (Android 16 x86_64, `ark-test` AVD created for this) with a fake unsigned pack in `Download/ark-drive` holding `MANIFEST.tsv` one folder down: picking the wrapper folder found the pack root, read both files through the document provider, and rejected the signature with "This folder is not a verified Ark pack" ("Last unit does not have enough valid bits"). A successful drive import was not exercised here (no signed pack on the emulator's storage); the copy, skip, adopt and failure paths are covered by the JVM tests with a file-backed source, and the same copy pipeline later ran end to end with the real signed manifest over phone-to-phone (see the two-emulator section below).
+
+**Bug found and fixed while testing:** `DocumentsContract.getDocumentId()` throws for a tree URI, so listing the picked folder's own children always failed and every drive showed "No pack found". `SafPackSource.childrenOf()` now falls back to `getTreeDocumentId()` for the tree root.
+
+## Phone-to-phone sharing and local library server (8 Dec 2026)
+
+Aman answered the design's questions (HTTP over Wi-Fi, 6-character code, chosen subjects, sharing allowed on battery, laptop download index, no BitTorrent mode, restart the current file, keep serving): see `docs/PHONE-TO-PHONE.md`.
+
+Implemented `PackServer` (pure Java HTTP server: token pairing, manifest/signature, `list`, files with HEAD and Range, index page), `HttpPackSource` (the `PackImport.Source` for another phone's server), `PackServerService` (foreground service + NSD advertisement, 10-minute idle stop), `NsdDiscovery`, the sender/receiver sheets in `MainActivity`, and `ImportService.startHttp` so both transports share one verified copy pipeline. Built on a second machine: **95/95 JVM tests** (20 new: `PackServerTest` 14, `HttpPackSourceTest` 6), debug lint 0 errors.
+
+Emulator (Android 16 x86_64) with the Python DevDocs ZIM saved as a subject: sharing started from Library settings (code shown, server on port 8080), and from a second machine over `adb forward`: wrong token/root give 403; posting the code to `/pair` returns the session token; `/list` shows the shared file with its exact size; HEAD gives `Content-Length: 4775641` and `Accept-Ranges: bytes`; a 100-byte Range request returns exactly 100 bytes; the full download is byte-identical (SHA-256 `f9ac72bb…` matches the source ZIM). A real two-phone copy was not tested (the receiver needs a second device); the receiver's UI path is `HttpPackSource` + the already tested import pipeline.
+
+**Bug found and fixed while testing:** `POST /pair` hung when the client kept the connection open, because the server read the body to EOF instead of `Content-Length` (curl timed out; the raw-socket unit test had half-closed the body, hiding it). The server now reads exactly the declared length, capped at 64 bytes.
+
+## Full visual pass on the merged tree (8 Dec 2026)
+
+`main` at the PR #2 merge (`6813602`), rebuilt on a second machine, fresh `ark-test` emulator (Android 16 x86_64). 29 screenshots walked end to end: bookshelf, library-wide search ("asyncio" → 8 grouped results), article open (renders cleanly), continue-reading row updates, settings sheet, share sheet + live sharing status (code + address), protocol re-checked over `adb forward` (403s, pairing, `list`, HEAD, 100-byte Range, full download SHA-256 `f9ac72bb…` match), receive sheet, system folder picker for import, Subjects / Downloads / About tabs, dark mode. About shows `2.1.3-debug (2130)` (no version bump in this batch, as intended).
+
+**Bug found by the screenshots:** "Copy from another phone" with no phone in range showed "No sharing phone was found. Enter its address instead." with only a Cancel button — the "Enter address instead" row never rendered (`AlertDialog` with both `setMessage` and `setItems` drops the list). Fixed: zero phones → message plus an `ENTER ADDRESS` button straight to the address dialog; one or more phones → the plain item list as before. Rebuilt, re-shot, verified through to the address dialog. Suite stays **95/95, lint 0 errors**.
+
+## Two-emulator phone-to-phone copy and 2.2 release fixes (8 Dec 2026)
+
+Two AVDs on a second machine (Android 16 x86_64): `ark-test` as the sharing phone, a fresh `ark-recv` as the receiver, reaching the sender at `10.0.2.2` through an `adb forward` (non-loopback, so the same network policy as a real LAN). Sender library: the real signed `MANIFEST.tsv` + `.sig` from the Internet Archive item and all 14 Computing files (111 MB), each matching the manifest's SHA-256.
+
+- **Bug 1 (blocker), fixed:** on the merged `main` build the receiver failed with "Cleartext HTTP traffic to 10.0.2.2 not permitted" (targetSdk 36 blocks plain HTTP by default), so phone-to-phone copy could never work. Fix: `res/xml/network_security_config.xml` permits cleartext; the content is protected by the pinned release key and per-file SHA-256, not by the transport.
+- **Bug 2, fixed:** before showing the subject sheet, `HttpPackSource` sent one HEAD request per manifest entry (about 1,100), which kept the connect step silent for many minutes on the emulator link. It now reads the server's `list` once (sizes and presence), failure cached so an unreachable phone isn't retried per file. The server also no longer writes a body on HEAD 404 replies.
+- **Message fix:** "Nothing to import" used to say every subject was already saved; an empty sheet actually means no subject is complete on the source, and it now says that (for both a drive and another phone).
+- **Result:** connect → manifest verified → sheet shows "Computing · 111 MB · new" → Import → "1 subject imported." Receiver's 14 files all match the manifest SHA-256, no `.part` leftovers, bookshelf shows "1 subject ready · saved and checked", ArchWiki opens and renders.
+- JVM tests: 97/97 (new: one list request answers sizes; HEAD 404 has no body). Lint: 0 errors.

@@ -133,6 +133,29 @@
   <p class="fp">SHA256:PAm9fPRpBLPaPXZVXO3g+ixxl4QW/LSjIhvWDe7uZ4E</p>
   <p class="small">Torrent info-hash v1 <code>e2b95e10be196280c33fe85cb7c679f77f906fb5</code></p>
 
+  <h3 class="checker-title">Check a file on this device</h3>
+  <div class="checker" id="checker">
+    <label class="check-drop" id="check-drop" for="check-file">
+      <span class="check-drop-title">Choose a file or drop it here</span>
+      <span class="small">Any file from the pack, such as a ZIM, PDF or map file.</span>
+      <input type="file" id="check-file">
+    </label>
+    <div class="check-field">
+      <label for="check-expected">Expected SHA-256 <span class="small">(optional; case and spaces are ignored)</span></label>
+      <input type="text" id="check-expected" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="64 hexadecimal characters" aria-describedby="check-note">
+    </div>
+    <p class="checker-note small" id="check-note">The file never leaves your browser: nothing is uploaded and it works offline. Hashing reads the file in small pieces, so multi-GB files are fine, though they can take a few minutes.</p>
+    <p class="check-file" id="check-file-info" hidden></p>
+    <p class="check-progress-text" id="check-progress-text" hidden></p>
+    <progress id="check-progress" max="100" value="0" aria-label="Hashing progress" hidden></progress>
+    <button type="button" id="check-stop" hidden>Stop</button>
+    <div class="check-hash" id="check-hash-wrap" hidden>
+      <span>SHA-256</span>
+      <code id="check-hash"></code>
+    </div>
+    <p class="check-status" id="check-status" role="status" aria-live="polite"></p>
+  </div>
+
   <h2>Free, and staying free</h2>
   <p class="eyebrow">non-commercial</p>
   <p>Some works inside (Hesperian, PhET, iFixit and most OpenStax books) may be shared freely but not sold, so please don't charge for copies. Full credits and licences are in <code>CREDITS.txt</code>. Estudely Ark collects the work of Kiwix, Wikipedia, Hesperian Health Guides, OpenStreetMap, Protomaps, Organic Maps, OpenStax, LibreTexts, PhET, Google Gemma, llama.cpp and others, and is not affiliated with them.</p>
@@ -148,6 +171,7 @@
   </nav>
   <p><a href="/third-party-notices.txt">third-party notices</a></p>
 </footer>
+<script src="/verify.js" defer></script>
 <script src="/theme.js"></script>
 </body>
 </html>

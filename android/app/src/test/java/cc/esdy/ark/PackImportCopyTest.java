@@ -1,0 +1,277 @@
+package cc.esdy.ark;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+/** Copying, hashing, cancellation and failure cleanup (docs/IMPORT-FROM-STORAGE.md §4 steps 8-9, §5). */
+public class PackImportCopyTest {
+    private static final String GENERAL = "Core/01-General-Knowledge";
+    private static final String FOOD = "Core/03-Food-and-Growing";
+
+    private Path root, source, pack;
+    private ModuleCatalog catalog;
+
+    @Before public void setUp() throws Exception {
+        root = Files.createTempDirectory("ark-import-copy");
+        source = Files.createDirectories(root.resolve("source"));
+        pack = Files.createDirectories(root.resolve("pack"));
+        catalog = ModuleCatalog.build(
+                List.of(GENERAL + "/one.zim", FOOD + "/two.zim"), List.of(1L, 1L));
+    }
+
+    @After public void tearDown() throws Exception {
+        deleteTree(root);
+    }
+
+    @Test public void successCopiesExactBytesAndMarksEachSubject() throws Exception {
+        byte[] one = "general knowledge".getBytes(StandardCharsets.UTF_8);
+        byte[] two = "food and growing".getBytes(StandardCharsets.UTF_8);
+        writeSource(GENERAL + "/one.zim", one);
+        writeSource(FOOD + "/two.zim", two);
+        PackImport.Manifest m = manifest(line(GENERAL + "/one.zim", one), line(FOOD + "/two.zim", two));
+        RecordingProgress progress = new RecordingProgress();
+        RecordingSink sink = new RecordingSink();
+
+        PackImport.Summary summary = copy(m, new FileSource(source), progress, sink);
+
+        assertEquals(2, summary.imported);
+        assertEquals(0, summary.failed);
+        assertFalse(summary.cancelled);
+        assertEquals((long) (one.length + two.length), summary.bytes);
+        assertEquals(List.of(Set.of(GENERAL), Set.of(FOOD)), sink.calls);
+        assertEquals(List.of(GENERAL + ":NEW", FOOD + ":NEW"), progress.subjects);
+        assertArrayEquals(one, Files.readAllBytes(pack.resolve(GENERAL + "/one.zim")));
+        assertArrayEquals(two, Files.readAllBytes(pack.resolve(FOOD + "/two.zim")));
+        assertNoPartFiles();
+    }
+
+    @Test public void truncatedSourceLeavesNoPartOrTargetAndKeepsTheSource() throws Exception {
+        byte[] full = "0123456789".getBytes(StandardCharsets.UTF_8);
+        byte[] shortCopy = "01234".getBytes(StandardCharsets.UTF_8);
+        writeSource(GENERAL + "/one.zim", shortCopy);
+        PackImport.Manifest m = manifest(line(GENERAL + "/one.zim", full));
+        PackImport.Source real = new FileSource(source);
+        // Reports the signed size but hands out the shorter file, so the read loop itself notices.
+        PackImport.Source lying = new PackImport.Source() {
+            @Override public InputStream open(String rel) throws IOException { return real.open(rel); }
+            @Override public long size(String rel) throws IOException { return full.length; }
+            @Override public boolean exists(String rel) throws IOException { return real.exists(rel); }
+        };
+
+        PackImport.Summary summary = copy(m, lying, new RecordingProgress(), new RecordingSink());
+
+        assertEquals(1, summary.failed);
+        assertEquals(0, summary.imported);
+        assertNoPartFiles();
+        assertFalse(Files.exists(pack.resolve(GENERAL + "/one.zim")));
+        assertArrayEquals(shortCopy, Files.readAllBytes(source.resolve(GENERAL + "/one.zim")));
+    }
+
+    @Test public void wrongHashLeavesNoPartOrTargetAndKeepsTheSource() throws Exception {
+        byte[] actual = "hello".getBytes(StandardCharsets.UTF_8);
+        byte[] expected = "HELLO".getBytes(StandardCharsets.UTF_8);
+        writeSource(GENERAL + "/one.zim", actual);
+        PackImport.Manifest m = manifest(line(GENERAL + "/one.zim", expected));
+
+        PackImport.Summary summary = copy(m, new FileSource(source), new RecordingProgress(), new RecordingSink());
+
+        assertEquals(1, summary.failed);
+        assertEquals(0, summary.imported);
+        assertNoPartFiles();
+        assertFalse(Files.exists(pack.resolve(GENERAL + "/one.zim")));
+        assertArrayEquals(actual, Files.readAllBytes(source.resolve(GENERAL + "/one.zim")));
+    }
+
+    @Test public void twoHashMismatchesStopTheImport() throws Exception {
+        byte[] actual = "hello".getBytes(StandardCharsets.UTF_8);
+        byte[] expected = "HELLO".getBytes(StandardCharsets.UTF_8);
+        writeSource(GENERAL + "/one.zim", actual);
+        writeSource(FOOD + "/two.zim", actual);
+        PackImport.Manifest m = manifest(
+                line(GENERAL + "/one.zim", expected), line(FOOD + "/two.zim", expected));
+
+        IOException e = assertThrows(IOException.class,
+                () -> copy(m, new FileSource(source), new RecordingProgress(), new RecordingSink()));
+
+        assertTrue(e.getMessage().contains("Two files"));
+        assertNoPartFiles();
+        assertFalse(Files.exists(pack.resolve(GENERAL + "/one.zim")));
+        assertFalse(Files.exists(pack.resolve(FOOD + "/two.zim")));
+    }
+
+    @Test public void cancellationMidFileLeavesNoPartOrTargetAndKeepsTheSource() throws Exception {
+        byte[] large = new byte[(1 << 20) + 100]; // more than one 1 MiB copy chunk
+        for (int i = 0; i < large.length; i++) large[i] = (byte) (i * 31);
+        writeSource(GENERAL + "/one.zim", large);
+        PackImport.Manifest m = manifest(line(GENERAL + "/one.zim", large));
+        RecordingProgress progress = new RecordingProgress();
+        progress.cancelAfterFileCalls = 1;
+
+        PackImport.Summary summary = copy(m, new FileSource(source), progress, new RecordingSink());
+
+        assertTrue(summary.cancelled);
+        assertEquals(0, summary.imported);
+        assertFalse(progress.files.isEmpty());
+        assertNoPartFiles();
+        assertFalse(Files.exists(pack.resolve(GENERAL + "/one.zim")));
+        assertArrayEquals(large, Files.readAllBytes(source.resolve(GENERAL + "/one.zim")));
+    }
+
+    @Test public void destinationErrorLeavesNoPartOrTargetAndKeepsTheSource() throws Exception {
+        byte[] data = "book".getBytes(StandardCharsets.UTF_8);
+        writeSource(GENERAL + "/one.zim", data);
+        // A regular file where the target's parent directory should be makes mkdirs() fail.
+        Files.write(pack.resolve("Core"), "not a folder".getBytes(StandardCharsets.UTF_8));
+        PackImport.Manifest m = manifest(line(GENERAL + "/one.zim", data));
+
+        PackImport.Summary summary = copy(m, new FileSource(source), new RecordingProgress(), new RecordingSink());
+
+        assertEquals(1, summary.failed);
+        assertEquals(0, summary.imported);
+        assertNoPartFiles();
+        assertFalse(Files.exists(pack.resolve(GENERAL + "/one.zim")));
+        assertArrayEquals(data, Files.readAllBytes(source.resolve(GENERAL + "/one.zim")));
+        assertEquals("not a folder", new String(Files.readAllBytes(pack.resolve("Core")), StandardCharsets.UTF_8));
+    }
+
+    @Test public void damagedTargetIsReplacedOnlyAfterTheNewCopyVerifies() throws Exception {
+        byte[] good = "good contents".getBytes(StandardCharsets.UTF_8);
+        byte[] damaged = "bad! contents".getBytes(StandardCharsets.UTF_8);
+        byte[] wrong = "XXXX contents".getBytes(StandardCharsets.UTF_8);
+        assertEquals(good.length, damaged.length);
+        assertEquals(good.length, wrong.length);
+        writeSource(GENERAL + "/one.zim", good);
+        writeTarget(GENERAL + "/one.zim", damaged);
+
+        // A copy that does not verify leaves the damaged target untouched.
+        PackImport.Manifest bad = manifest(line(GENERAL + "/one.zim", wrong));
+        PackImport.Summary failed = copy(bad, new FileSource(source), new RecordingProgress(), new RecordingSink());
+        assertEquals(1, failed.failed);
+        assertArrayEquals(damaged, Files.readAllBytes(pack.resolve(GENERAL + "/one.zim")));
+        assertNoPartFiles();
+
+        // Once the new copy verifies, the damaged target is replaced.
+        PackImport.Manifest m = manifest(line(GENERAL + "/one.zim", good));
+        PackImport.Summary ok = copy(m, new FileSource(source), new RecordingProgress(), new RecordingSink());
+        assertEquals(1, ok.imported);
+        assertArrayEquals(good, Files.readAllBytes(pack.resolve(GENERAL + "/one.zim")));
+        assertNoPartFiles();
+    }
+
+    private PackImport.Summary copy(PackImport.Manifest m, PackImport.Source src,
+            PackImport.Progress progress, PackImport.Sink sink) throws Exception {
+        List<PackImport.SubjectPlan> plans = PackImport.plan(m, catalog, pack.toFile(), src, Set.of());
+        return PackImport.copy(m, plans, src, pack.toFile(), progress, sink);
+    }
+
+    private static PackImport.Manifest manifest(String... lines) throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (String line : lines) text.append(line).append('\n');
+        return PackImport.parse(text.toString().getBytes(StandardCharsets.UTF_8), "sig");
+    }
+
+    private static String line(String rel, byte[] content) throws Exception {
+        return rel + "\t" + content.length + "\t" + sha256(content);
+    }
+
+    private static String sha256(byte[] content) throws Exception {
+        return PackImport.hex(MessageDigest.getInstance("SHA-256").digest(content));
+    }
+
+    private void writeSource(String rel, byte[] bytes) throws IOException {
+        write(source.resolve(rel), bytes);
+    }
+
+    private void writeTarget(String rel, byte[] bytes) throws IOException {
+        write(pack.resolve(rel), bytes);
+    }
+
+    private static void write(Path file, byte[] bytes) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.write(file, bytes);
+    }
+
+    private void assertNoPartFiles() throws IOException {
+        try (Stream<Path> walk = Files.walk(pack)) {
+            assertEquals(List.of(), walk.map(p -> p.getFileName().toString())
+                    .filter(name -> name.endsWith(".part")).collect(Collectors.toList()));
+        }
+    }
+
+    private static void deleteTree(Path root) throws IOException {
+        if (root == null || !Files.exists(root)) return;
+        try (Stream<Path> walk = Files.walk(root)) {
+            for (Path p : walk.sorted(Comparator.reverseOrder()).collect(Collectors.toList())) Files.deleteIfExists(p);
+        }
+    }
+
+    /** Records progress and can flip the cancel flag after the Nth file callback. */
+    private static final class RecordingProgress implements PackImport.Progress {
+        final List<String> subjects = new ArrayList<>();
+        final List<String> files = new ArrayList<>();
+        int cancelAfterFileCalls = -1;
+        boolean cancelled;
+
+        @Override public void subject(String id, PackImport.Status status) {
+            subjects.add(id + ":" + status);
+        }
+
+        @Override public void file(String id, String rel, long done, long total) {
+            files.add(rel + "@" + done + "/" + total);
+            if (cancelAfterFileCalls >= 0 && files.size() >= cancelAfterFileCalls) cancelled = true;
+        }
+
+        @Override public boolean cancelled() {
+            return cancelled;
+        }
+    }
+
+    /** Records every markImported call. */
+    private static final class RecordingSink implements PackImport.Sink {
+        final List<Set<String>> calls = new ArrayList<>();
+
+        @Override public void markImported(Set<String> ids) {
+            calls.add(new HashSet<>(ids));
+        }
+    }
+
+    /** A plain-folder Source: what the SAF wrapper implements on Android. */
+    static final class FileSource implements PackImport.Source {
+        private final Path root;
+
+        FileSource(Path root) { this.root = root; }
+
+        @Override public InputStream open(String rel) throws IOException { return Files.newInputStream(resolve(rel)); }
+
+        @Override public long size(String rel) throws IOException { return Files.size(resolve(rel)); }
+
+        @Override public boolean exists(String rel) throws IOException { return Files.isRegularFile(resolve(rel)); }
+
+        private Path resolve(String rel) throws IOException {
+            Path p = root.resolve(rel).normalize();
+            if (!p.startsWith(root)) throw new IOException("path escapes the source: " + rel);
+            return p;
+        }
+    }
+}

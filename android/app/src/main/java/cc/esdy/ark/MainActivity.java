@@ -11,18 +11,21 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -59,6 +62,8 @@ public class MainActivity extends ArkActivity {
     private Dialog sheetDialog, moveDialog;
     private Snapshot snapshot;
     private String renderedKey = "";
+    /** Newest reading-history stamp, so returning from the reader can add a "Continue reading" row. */
+    private String historyKey;
     private final List<Consumer<Snapshot>> bindings = new ArrayList<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService background = Executors.newSingleThreadExecutor();
@@ -103,6 +108,8 @@ public class MainActivity extends ArkActivity {
         engine = LibraryEngine.get(this);
         style = new ArkUi(this);
         style.applyWindow(this);
+        Uri orphanTree = ImportService.savedTree(this);
+        if (orphanTree != null && !ImportService.isRunning()) ImportService.releaseOrphan(this, orphanTree);
         presentation = getPreferences(MODE_PRIVATE);
         pending.addAll(presentation.getStringSet("subjectDraft", new HashSet<>()));
         pending.removeIf(id -> engine.catalog.find(id) == null);
@@ -200,7 +207,8 @@ public class MainActivity extends ArkActivity {
         return screen + ":" + savedOnly + ":" + snapshot.states + ":" + snapshot.running + ":" + snapshot.paused
                 + ":" + snapshot.wifi + ":" + snapshot.mobile + ":" + snapshot.checking + ":" + pending + ":" + storageBusy
                 + ":" + snapshot.storageName + ":" + snapshot.storageAvailable + ":" + snapshot.moving
-                + ":" + snapshot.moveRecoveryPending + ":" + snapshot.recoveryMessage;
+                + ":" + snapshot.moveRecoveryPending + ":" + snapshot.recoveryMessage
+                + ":" + ImportService.isRunning();
     }
 
     private void render(boolean force) {
@@ -260,10 +268,33 @@ public class MainActivity extends ArkActivity {
             add(notice, detail, 6);
             add(body, notice, 18);
         }
+        if (ImportService.isRunning()) {
+            LinearLayout card = style.column();
+            card.setPadding(dp(15), dp(14), dp(15), dp(13));
+            card.setBackground(style.bg(style.soft, 14));
+            card.addView(style.text("Importing from your drive", 15, style.ink, true));
+            ProgressBar bar = progressBar();
+            add(card, bar, 10);
+            TextView detail = style.text("", 12, style.muted, false);
+            add(card, detail, 8);
+            TextView cancel = style.button("Cancel import", false, v -> ImportService.cancel(this));
+            add(card, cancel, 10);
+            bindings.add(s -> {
+                int pct = ImportService.progressPercent();
+                bar.setProgress(pct < 0 ? 0 : pct);
+                detail.setText(ImportService.progressText());
+                cancel.setEnabled(!ImportService.isCancelRequested());
+            });
+            add(body, card, 16);
+        }
         long stored = 0; for (ModuleCatalog.Module m : snapshot.ready) stored += m.bytes;
         TextView meta = style.text(snapshot.ready.size() + " " + plural(snapshot.ready.size(), "subject") + " ready"
                 + (snapshot.ready.isEmpty() ? "" : " · " + gb(stored) + " saved"), 12, style.muted, false);
         add(body, meta, 10);
+        if (!snapshot.ready.isEmpty()) {
+            add(body, librarySearchBar(), 14);
+            addRecentReading(body);
+        }
         if (snapshot.ready.isEmpty()) {
             LinearLayout empty = style.column();
             empty.setGravity(Gravity.CENTER);
@@ -275,6 +306,7 @@ public class MainActivity extends ArkActivity {
             TextView copy = style.text("Choose a subject, download it once, and keep reading without internet.", 14, style.muted, false);
             copy.setGravity(Gravity.CENTER); add(empty, copy, 11);
             add(empty, style.button("Choose your first subject", true, v -> openSubjects()), 22);
+            if (snapshot.storageAvailable) add(empty, style.button("Import from USB or SD card", false, v -> startImportPicker()), 10);
             add(body, empty, 28);
         } else {
             section("Ready when you are", "All subjects", this::openSubjects);
@@ -301,6 +333,57 @@ public class MainActivity extends ArkActivity {
         add(body, style.button(snapshot.ready.isEmpty() ? "Browse all subjects" : "Find your next subject", false, v -> openSubjects()), 21);
         TextView note = style.text("Saved subjects work without internet.", 11, style.muted, false);
         note.setGravity(Gravity.CENTER); add(body, note, 12);
+    }
+
+    /** The entry point for searching every saved archive at once. */
+    private View librarySearchBar() {
+        LinearLayout bar = style.row();
+        bar.setPadding(dp(13), dp(11), dp(13), dp(11));
+        bar.setBackground(style.bg(style.card, 13, style.line));
+        bar.addView(style.icon("search", style.muted, 19));
+        TextView hint = style.text("Search every saved subject", 14, style.muted, false);
+        hint.setPadding(dp(10), 0, 0, 0);
+        bar.addView(hint, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(style.icon("next", style.blue, 17));
+        style.clickable(bar, style.card, 13, v -> startActivity(new Intent(this, LibrarySearchActivity.class)));
+        bar.setContentDescription("Search every saved subject");
+        return bar;
+    }
+
+    /** The three most recent articles, so reopening a book lands where the reader left off. */
+    private void addRecentReading(LinearLayout body) {
+        List<ReadingHistory.Entry> recent = ReadingHistory.recent(this, 3);
+        if (recent.isEmpty()) return;
+        section("Continue reading", null, null);
+        LinearLayout panel = panel();
+        for (int i = 0; i < recent.size(); i++) {
+            if (i > 0) panel.addView(style.divider());
+            ReadingHistory.Entry entry = recent.get(i);
+            LinearLayout row = style.row();
+            row.setPadding(dp(13), dp(12), dp(11), dp(12));
+            row.setMinimumHeight(dp(64));
+            FrameLayout icon = new FrameLayout(this);
+            icon.setBackground(style.bg(style.soft, 10));
+            icon.addView(style.icon("book", style.blue, 19), new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
+            row.addView(icon, new LinearLayout.LayoutParams(dp(34), dp(38)));
+            LinearLayout copy = style.column();
+            copy.setPadding(dp(11), 0, dp(8), 0);
+            TextView title = style.text(entry.title, 14, style.ink, true);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            copy.addView(title);
+            TextView detail = style.text(entry.archiveTitle + " · continue reading", 11, style.muted, false);
+            detail.setPadding(0, dp(4), 0, 0);
+            copy.addView(detail);
+            row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(style.icon("next", style.muted, 17));
+            style.clickable(row, style.card, 12, v -> startActivity(new Intent(this, ZimActivity.class)
+                    .putExtra("path", entry.archivePath)
+                    .putExtra("entry", entry.entryPath)));
+            row.setContentDescription("Continue reading " + entry.title + " in " + entry.archiveTitle);
+            panel.addView(row);
+        }
+        add(body, panel, 10);
     }
 
     private void buildCompactDownload() {
@@ -552,6 +635,21 @@ public class MainActivity extends ArkActivity {
                 snapshot.moving ? "Wait for the library move to finish."
                         : !snapshot.storageAvailable ? "Make " + snapshot.storageName.toLowerCase(Locale.ROOT) + " available first."
                         : "Pause downloads and sharing first.", 11, style.muted, false), 6);
+
+        add(content, style.text("Import from a drive", 13, style.ink, true), 22);
+        add(content, style.text("Copy subjects from a signed Estudely Ark pack on a USB drive or SD card. The drive is only read, never changed.", 12, style.muted, false), 6);
+        TextView importButton = style.button("Import from USB or SD card", false, v -> startImportPicker());
+        boolean canImport = snapshot.storageAvailable && !snapshot.moving && !snapshot.running && !ImportService.isRunning();
+        importButton.setEnabled(canImport); importButton.setAlpha(canImport ? 1f : .45f);
+        add(content, importButton, 10);
+
+        add(content, style.text("Share with another phone", 13, style.ink, true), 22);
+        add(content, style.text("Copy saved subjects to another phone on the same Wi-Fi, or let a laptop on it download them. Nothing leaves your network.", 12, style.muted, false), 6);
+        add(content, style.button(PackServerService.isRunning() ? "Sharing is on · view or stop" : "Share with another phone", false, v -> showShareSheet()), 10);
+        TextView receiveButton = style.button("Copy from another phone", false, v -> showReceiveSheet());
+        boolean canReceive = snapshot.storageAvailable && !snapshot.moving && !ImportService.isRunning() && !PackServerService.isRunning();
+        receiveButton.setEnabled(canReceive); receiveButton.setAlpha(canReceive ? 1f : .45f);
+        add(content, receiveButton, 8);
 
         add(content, style.button("About Estudely Ark", false, v -> startActivity(new Intent(this, AboutActivity.class))), 26);
         TextView privacy = style.text("No account, ads or analytics. Your library stays on this phone. BitTorrent peers can see your IP address while downloading or sharing.", 12, style.muted, false); add(content, privacy, 18);
@@ -877,6 +975,451 @@ public class MainActivity extends ArkActivity {
         if (engine.state(m) != LibraryEngine.State.READY) { toast("This subject is still downloading or being checked."); return; }
         startActivity(new Intent(this, ModuleActivity.class).putExtra("module", m.id));
     }
+
+    // ---- import from a drive ----
+
+    private static final int REQUEST_IMPORT_TREE = 41;
+    /** The picked drive folder; its grant is released if the import never starts. */
+    private Uri importTree;
+    /** When copying from another phone: its session URL; null for a USB/SD import. */
+    private String importHttpBase;
+    /** Plans from the verified drive, by subject id, for the space check when importing. */
+    private final Map<String, PackImport.SubjectPlan> importPlans = new HashMap<>();
+
+    private void startImportPicker() {
+        if (ImportService.isRunning()) { toast("An import is already running."); return; }
+        if (!engine.importAllowed()) {
+            toast(snapshot.moving ? "Wait for the library move to finish."
+                    : !snapshot.storageAvailable ? "Make " + snapshot.storageName.toLowerCase(Locale.ROOT) + " available first."
+                    : "Pause downloads and sharing first.");
+            return;
+        }
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(pick, REQUEST_IMPORT_TREE);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != REQUEST_IMPORT_TREE || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri tree = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // Some providers hand out a one-time grant only; reading still works while the process lives.
+        }
+        importTree = tree;
+        if (sheetDialog != null) sheetDialog.dismiss();
+        if (!SafPackSource.isLocal(tree)) toast("This folder is on a cloud provider, so files will be read over the network.");
+        background.execute(() -> {
+            List<Uri> roots;
+            try {
+                roots = SafPackSource.packRoots(this, tree);
+            } catch (RuntimeException e) {
+                android.util.Log.w("EstudelyArk", "import: could not inspect the drive", e);
+                roots = java.util.Collections.emptyList();
+            }
+            List<Uri> found = roots;
+            ui.post(() -> {
+                if (isDestroyed()) return;
+                if (found.isEmpty()) {
+                    releaseImportTree();
+                    new AlertDialog.Builder(this).setTitle("No pack found")
+                            .setMessage("Choose the folder that contains MANIFEST.tsv and MANIFEST.tsv.sig.")
+                            .setPositiveButton("OK", null).show();
+                } else if (found.size() == 1) {
+                    inspectPack(found.get(0));
+                } else {
+                    String[] names = new String[found.size()];
+                    for (int i = 0; i < names.length; i++) names[i] = SafPackSource.displayName(this, found.get(i));
+                    new AlertDialog.Builder(this).setTitle("Which folder holds the pack?")
+                            .setItems(names, (d, which) -> inspectPack(found.get(which)))
+                            .setNegativeButton("Cancel", (d, w) -> releaseImportTree())
+                            .show();
+                }
+            });
+        });
+    }
+
+    /** Verifies the drive's manifest against the built-in key before listing subjects. */
+    private void inspectPack(Uri root) {
+        background.execute(() -> {
+            PackImport.Manifest manifest = null;
+            List<PackImport.SubjectPlan> plans = java.util.Collections.emptyList();
+            String error = null;
+            try {
+                SafPackSource source = new SafPackSource(this, root);
+                manifest = PackImport.readAndVerify(source, SshSig.releaseKey());
+                PackImport.checkCompatible(manifest, engine.torrentIndex());
+                plans = PackImport.plan(manifest, engine.catalog, engine.packDir(), source, engine.verified());
+            } catch (Exception e) {
+                error = e.getMessage();
+            }
+            PackImport.Manifest m = manifest;
+            List<PackImport.SubjectPlan> p = plans;
+            String failure = error;
+            ui.post(() -> {
+                if (isDestroyed()) return;
+                if (m == null || failure != null) {
+                    releaseImportTree();
+                    new AlertDialog.Builder(this).setTitle("This folder is not a verified Ark pack")
+                            .setMessage("The signature does not match the key built into this app, or the pack is incomplete. Nothing was copied."
+                                    + (failure == null ? "" : "\n\n" + failure))
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                showImportSheet(m, p);
+            });
+        });
+    }
+
+    private String importStatus(PackImport.Status status) {
+        switch (status) {
+            case NEW: return "new";
+            case PARTIAL: return "partly on this phone";
+            case PRESENT: return "on this phone, not checked yet";
+            case ALREADY_SAVED: return "already saved";
+            default: return "missing on this drive";
+        }
+    }
+
+    private void showImportSheet(PackImport.Manifest manifest, List<PackImport.SubjectPlan> plans) {
+        importPlans.clear();
+        LinearLayout list = style.column();
+        List<CheckBox> boxes = new ArrayList<>();
+        List<PackImport.SubjectPlan> usable = new ArrayList<>();
+        for (PackImport.SubjectPlan plan : plans) {
+            if (plan.status == PackImport.Status.MISSING_ON_SOURCE) continue;
+            importPlans.put(plan.module.id, plan);
+            CheckBox box = new CheckBox(this);
+            box.setText(plan.module.title + " · " + gb(plan.sourceBytes) + " · " + importStatus(plan.status));
+            box.setTextSize(14);
+            box.setTextColor(style.ink);
+            box.setButtonTintList(ColorStateList.valueOf(style.blue));
+            box.setPadding(dp(11), dp(3), dp(9), dp(3));
+            box.setEnabled(plan.status != PackImport.Status.ALREADY_SAVED);
+            list.addView(box);
+            boxes.add(box);
+            usable.add(plan);
+        }
+        if (usable.isEmpty()) {
+            // Saved subjects stay in the list (disabled), so an empty list means no subject is whole on the source.
+            String where = importHttpBase != null ? "the other phone" : "this drive";
+            releaseImportTree();
+            importHttpBase = null;
+            new AlertDialog.Builder(this).setTitle("Nothing to import")
+                    .setMessage(plans.isEmpty()
+                            ? "No Estudely Ark subjects were found on " + where + "."
+                            : "No subject is complete on " + where + ". Only whole subjects can be copied, "
+                                    + "so finish or check them there first.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        TextView all = style.button("Select all new", false, v -> {
+            for (int i = 0; i < boxes.size(); i++) if (usable.get(i).status == PackImport.Status.NEW) boxes.get(i).setChecked(true);
+        });
+        LinearLayout listBox = style.column();
+        listBox.setPadding(dp(8), 0, dp(8), 0);
+        listBox.addView(all);
+        listBox.addView(list);
+        ScrollView scroller = new ScrollView(this);
+        scroller.addView(listBox);
+        int height = Math.min(dp(340), dp(64) * (boxes.size() + 2));
+        scroller.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+        TextView footer = style.text("", 12, style.muted, false);
+        footer.setPadding(dp(19), dp(4), dp(19), 0);
+        LinearLayout container = style.column();
+        container.addView(scroller);
+        container.addView(footer);
+        Runnable update = () -> {
+            long missing = 0;
+            int count = 0;
+            for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) { count++; missing += usable.get(i).missingBytes; }
+            footer.setText(count + (count == 1 ? " subject · " : " subjects · ") + gb(missing) + " to copy · " + gb(snapshot.free) + " free");
+        };
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Import from " + (importHttpBase != null
+                        ? importHttpBase.replaceFirst("^https?://([^/]+)/.*$", "$1")
+                        : SafPackSource.displayName(this, importTree)))
+                .setView(container)
+                .setPositiveButton("Import", null)
+                .setNegativeButton("Cancel", (d, w) -> {
+                    releaseImportTree();
+                    importHttpBase = null;
+                })
+                .create();
+        dialog.setOnShowListener(d -> {
+            update.run();
+            for (CheckBox b : boxes) b.setOnCheckedChangeListener((v, checked) -> update.run());
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                List<String> ids = new ArrayList<>();
+                for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) ids.add(usable.get(i).module.id);
+                if (ids.isEmpty()) { toast("Choose at least one subject."); return; }
+                dialog.dismiss();
+                startImport(ids);
+            });
+        });
+        dialog.show();
+    }
+
+    private void startImport(List<String> ids) {
+        long need = 0;
+        for (String id : ids) {
+            PackImport.SubjectPlan plan = importPlans.get(id);
+            if (plan != null) need += plan.missingBytes;
+        }
+        long free = engine.allocatableBytes();
+        if (need + LibraryMover.MARGIN_BYTES > free) {
+            new AlertDialog.Builder(this).setTitle("Not enough space")
+                    .setMessage("These subjects need " + gb(need) + ", but this phone has " + gb(free) + " available. Choose fewer subjects or free some space.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        if (importHttpBase != null) {
+            ImportService.startHttp(this, importHttpBase, new ArrayList<>(ids));
+            importHttpBase = null;
+            requestSnapshot();
+            return;
+        }
+        if (importTree == null) return;
+        ImportService.saveTree(this, importTree);
+        ImportService.start(this, importTree, new ArrayList<>(ids));
+        importTree = null; // the service releases the grant when it ends
+        requestSnapshot();
+    }
+
+    private void releaseImportTree() {
+        if (importTree == null) return;
+        ImportService.releaseOrphan(this, importTree);
+        importTree = null;
+    }
+
+    // ---- share with another phone ----
+
+    private static final String SHARE_DRAFT = "shareDraft";
+
+    /** Sender: choose subjects, start the local server, show its address and code. */
+    private void showShareSheet() {
+        if (PackServerService.isRunning()) { showSharingStatus(); return; }
+        if (ImportService.isRunning()) { toast("Wait for the import to finish."); return; }
+        if (!engine.importAllowed()) {
+            toast(snapshot.moving ? "Wait for the library move to finish."
+                    : !snapshot.storageAvailable ? "Make " + snapshot.storageName.toLowerCase(Locale.ROOT) + " available first."
+                    : "Pause downloads and sharing first.");
+            return;
+        }
+        List<ModuleCatalog.Module> ready = new ArrayList<>();
+        for (ModuleCatalog.Module m : engine.catalog.modules)
+            if (engine.state(m) == LibraryEngine.State.READY) ready.add(m);
+        if (ready.isEmpty()) { toast("Save a subject first."); return; }
+        Set<String> draft = new HashSet<>(presentation.getStringSet(SHARE_DRAFT, new HashSet<>()));
+        LinearLayout content = style.column();
+        content.setPadding(dp(21), dp(6), dp(21), dp(6));
+        List<CheckBox> boxes = new ArrayList<>();
+        for (ModuleCatalog.Module m : ready) {
+            CheckBox box = new CheckBox(this);
+            box.setText(m.title);
+            box.setTextSize(14);
+            box.setTextColor(style.ink);
+            box.setButtonTintList(ColorStateList.valueOf(style.blue));
+            box.setChecked(draft.contains(m.id));
+            content.addView(box);
+            boxes.add(box);
+        }
+        ScrollView scroller = new ScrollView(this);
+        scroller.addView(content);
+        scroller.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.min(dp(360), dp(40) * ready.size() + dp(20))));
+        new AlertDialog.Builder(this)
+                .setTitle("Share with another phone")
+                .setMessage("Only saved subjects are shared, and only while this runs.")
+                .setView(scroller)
+                .setPositiveButton("Start sharing", (d, w) -> {
+                    List<String> ids = new ArrayList<>();
+                    for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) ids.add(ready.get(i).id);
+                    if (ids.isEmpty()) { toast("Choose at least one subject."); return; }
+                    presentation.edit().putStringSet(SHARE_DRAFT, new HashSet<>(ids)).apply();
+                    PackServerService.start(this, new ArrayList<>(ids), PackServer.newCode());
+                    ui.postDelayed(this::showSharingStatus, 800);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Sender: the live code and address, with Stop. */
+    private void showSharingStatus() {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Sharing your library")
+                .setMessage("")
+                .setPositiveButton("Stop sharing", (d, w) -> PackServerService.stop(this))
+                .setNegativeButton("Close", null)
+                .create();
+        dialog.show();
+        final int[] attempts = {0};
+        Runnable update = new Runnable() {
+            @Override public void run() {
+                if (!dialog.isShowing()) return;
+                if (!PackServerService.isRunning()) {
+                    dialog.setMessage("Sharing stopped. Check that Wi-Fi is on and a subject is saved.");
+                    return;
+                }
+                String address = PackServerService.address();
+                dialog.setMessage("On the other phone choose Copy from another phone, then enter this code:\n\n"
+                        + PackServerService.code() + "\n\nAddress: " + (address.isEmpty() ? "finding…" : address)
+                        + "\n\nAnyone on this Wi-Fi with the code can copy the shared subjects.");
+                if (attempts[0]++ < 8) ui.postDelayed(this, 500);
+            }
+        };
+        update.run();
+    }
+
+    /** Receiver: find a sharing phone (or type its address), pair with its code, verify and plan. */
+    private void showReceiveSheet() {
+        if (PackServerService.isRunning()) { toast("Stop sharing on this phone first."); return; }
+        if (ImportService.isRunning()) { toast("Wait for the import to finish."); return; }
+        if (!snapshot.storageAvailable || snapshot.moving) { toast("Make your library storage available first."); return; }
+        NsdDiscovery nsd = new NsdDiscovery(this);
+        List<String> found = new ArrayList<>();
+        nsd.discover(services -> runOnUiThread(() -> {
+            found.clear();
+            for (NsdDiscovery.Service s : services) found.add(s.name);
+        }));
+        ui.postDelayed(() -> {
+            nsd.stopDiscovery();
+            int count = found.size();
+            if (count == 0) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Copy from another phone")
+                        .setMessage("No sharing phone was found. Enter its address instead.")
+                        .setPositiveButton("Enter address", (d, w) -> askAddress())
+                        .setNegativeButton("Cancel", null)
+                        .show();
+                return;
+            }
+            List<String> items = new ArrayList<>(found);
+            items.add("Enter address instead");
+            new AlertDialog.Builder(this)
+                    .setTitle("Copy from another phone")
+                    .setItems(items.toArray(new String[0]), (d, which) -> {
+                        if (which >= count) { askAddress(); return; }
+                        nsd.resolve(found.get(which), (host, port) -> runOnUiThread(() -> {
+                            if (host == null || port < 0) { toast("Could not reach that phone."); return; }
+                            askCode(host, port);
+                        }));
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        }, 3500);
+    }
+
+    private void askAddress() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("192.168.1.5:8080");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this)
+                .setTitle("Sharing phone's address")
+                .setMessage("Shown on the other phone under Share with another phone.")
+                .setView(input)
+                .setPositiveButton("Next", (d, w) -> {
+                    String text = input.getText().toString().trim()
+                            .replaceFirst("^https?://", "");
+                    int slash = text.indexOf('/');
+                    if (slash >= 0) text = text.substring(0, slash);
+                    int colon = text.lastIndexOf(':');
+                    if (colon <= 0) { toast("Enter an address like 192.168.1.5:8080."); return; }
+                    try {
+                        askCode(text.substring(0, colon), Integer.parseInt(text.substring(colon + 1)));
+                    } catch (NumberFormatException e) {
+                        toast("Enter an address like 192.168.1.5:8080.");
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void askCode(String host, int port) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("6-character code");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        new AlertDialog.Builder(this)
+                .setTitle("Code from " + host)
+                .setMessage("Shown on the sharing phone.")
+                .setView(input)
+                .setPositiveButton("Connect", (d, w) -> {
+                    String code = input.getText().toString().trim().toUpperCase(Locale.ROOT);
+                    if (!code.isEmpty()) connectAndInspect(host, port, code);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Pairs, verifies the other phone's manifest with the built-in key, then shows the subject sheet. */
+    private void connectAndInspect(String host, int port, String code) {
+        toast("Connecting…");
+        background.execute(() -> {
+            String error = null, base = null;
+            PackImport.Manifest manifest = null;
+            List<PackImport.SubjectPlan> plans = java.util.Collections.emptyList();
+            try {
+                String token = pair(host, port, code);
+                base = "http://" + host + ":" + port + "/s/" + token + "/";
+                HttpPackSource source = new HttpPackSource(base);
+                manifest = PackImport.readAndVerify(source, SshSig.releaseKey());
+                PackImport.checkCompatible(manifest, engine.torrentIndex());
+                plans = PackImport.plan(manifest, engine.catalog, engine.packDir(), source, engine.verified());
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            final String failure = error, url = base;
+            final PackImport.Manifest verified = manifest;
+            final List<PackImport.SubjectPlan> planned = plans;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (failure != null || verified == null) {
+                    new AlertDialog.Builder(this).setTitle("Could not copy from that phone")
+                            .setMessage(failure == null ? "Unknown error" : failure)
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                importHttpBase = url;
+                showImportSheet(verified, planned);
+            });
+        });
+    }
+
+    /** Posts the pairing code and returns the session token. */
+    private static String pair(String host, int port, String code) throws java.io.IOException {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://" + host + ":" + port + "/pair").openConnection();
+        c.setConnectTimeout(10_000);
+        c.setReadTimeout(15_000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.getOutputStream().write(code.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        int status = c.getResponseCode();
+        try (java.io.InputStream in = status == 200 ? c.getInputStream() : c.getErrorStream()) {
+            String body = in == null ? "" : new String(LibraryEngine.readAll(in), java.nio.charset.StandardCharsets.UTF_8).trim();
+            if (status != 200) throw new java.io.IOException(body.isEmpty() ? "Wrong code" : body);
+            return body;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** Shows the finished import's summary once, then refreshes the library. */
+    private void maybeShowImportResult() {
+        PackImport.Summary s = ImportService.takeSummary();
+        if (s == null || isFinishing() || isDestroyed()) return;
+        String message;
+        if (s.cancelled)
+            message = "Import cancelled. " + s.imported + (s.imported == 1 ? " subject was" : " subjects were") + " imported; the drive was not changed.";
+        else
+            message = s.imported + (s.imported == 1 ? " subject imported" : " subjects imported")
+                    + (s.alreadySaved > 0 ? ", " + s.alreadySaved + " already saved" : "")
+                    + (s.failed > 0 ? ", " + s.failed + " failed" : "") + ".";
+        new AlertDialog.Builder(this).setTitle("Import finished").setMessage(message)
+                .setPositiveButton("OK", null).show();
+        requestSnapshot();
+    }
+
     private void saveDraft() { presentation.edit().putStringSet("subjectDraft", new HashSet<>(pending)).apply(); }
     private int dp(float value) { return style.dp(value); }
     private String plural(int count, String singular) { return count == 1 ? singular : singular + "s"; }
@@ -889,9 +1432,17 @@ public class MainActivity extends ArkActivity {
     private ScrollView scrollable(View child) { ScrollView s = new ScrollView(this); s.addView(child); return s; }
     private void toast(String message) { if (!isDestroyed()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show(); }
 
-    private final Runnable ticker = new Runnable() { @Override public void run() { requestSnapshot(); if (alive) ui.postDelayed(this, 2000); } };
+    private final Runnable ticker = new Runnable() { @Override public void run() { requestSnapshot(); maybeShowImportResult(); if (alive) ui.postDelayed(this, 2000); } };
     @Override protected void onResume() {
         super.onResume(); alive = true; engine.addListener(listener);
+        maybeShowImportResult();
+        String history = ReadingHistory.key(this);
+        if (historyKey == null) historyKey = history;
+        else if (!history.equals(historyKey)) {
+            historyKey = history;
+            renderedKey = "";
+            render(false);
+        }
         engine.recoverInBackground();
         if (engine.pausedByLimit() && !engine.pausedByUser() && !DownloadService.isRunning()) {
             engine.setPausedByLimit(false); getSystemService(android.app.NotificationManager.class).cancel(2); resumeDownloads();
@@ -920,6 +1471,7 @@ public class MainActivity extends ArkActivity {
         if (map != null) startActivity(new Intent(this, MapActivity.class).putExtra("folder", map));
         if (pdf != null) startActivity(new Intent(this, PdfActivity.class).putExtra("path", pdf));
         if (zim != null) startActivity(new Intent(this, ZimActivity.class).putExtra("path", zim));
+        if (i.getBooleanExtra("openSearch", false)) startActivity(new Intent(this, LibrarySearchActivity.class));
         if (i.getBooleanExtra("download", false)) {
             Intent service = new Intent(this, DownloadService.class).setAction(DownloadService.ACTION_RESUME);
             service.putExtra("webSeedOnly", i.getBooleanExtra("webSeedOnly", false)); service.putExtra("directPeer", i.getStringExtra("directPeer")); startForegroundService(service);

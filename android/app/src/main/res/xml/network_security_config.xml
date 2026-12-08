@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone-to-phone copy talks plain HTTP to the sharing phone's LAN or hotspot address
+     (an IP that is only known at run time, so a per-domain rule can't name it). Everything
+     received is checked against the pinned release key and per-file SHA-256 before use.
+     Internet downloads keep using HTTPS URLs. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

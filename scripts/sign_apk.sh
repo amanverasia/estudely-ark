@@ -18,6 +18,10 @@ SRC="estudely-ark-android/app/build/outputs/apk/release"
 SIGNER="tools/android/apksigner.jar"
 [ -f "$KS" ] || { echo "keystore not found: $KS" >&2; exit 1; }
 [ -f "$SIGNER" ] || { echo "missing $SIGNER (copy build-tools/<ver>/lib/apksigner.jar)" >&2; exit 1; }
+# Use the jarsigner of the JDK that `java` belongs to: on macOS, /usr/bin/jarsigner is a stub that fails
+# ("Unable to locate a Java Runtime") when no system JDK is registered, even if Homebrew's java is on PATH.
+JARSIGNER="$(dirname "$(realpath "$(command -v java)")")/jarsigner"
+[ -x "$JARSIGNER" ] || JARSIGNER=jarsigner
 
 VER=$(ssh -n -o BatchMode=yes -i "$K" "$W" "grep -o '\"versionName\": \"[^\"]*' $SRC/output-metadata.json | head -1" | sed 's/.*"//')
 OUT="release/android/v$VER"
@@ -39,9 +43,9 @@ for u in "$OUT"/unsigned/*-release-unsigned.apk; do
 done
 if [ -f "$OUT/unsigned/app-release.aab" ]; then
   # App bundles use JAR signing; Play App Signing then re-signs the APKs it serves.
-  jarsigner -keystore "$KS" -storepass:env ARK_KS_PASS -keypass:env ARK_KS_PASS -sigalg SHA256withRSA -digestalg SHA-256 \
+  "$JARSIGNER" -keystore "$KS" -storepass:env ARK_KS_PASS -keypass:env ARK_KS_PASS -sigalg SHA256withRSA -digestalg SHA-256 \
     -signedjar "$OUT/EstudelyArk-$VER.aab" "$OUT/unsigned/app-release.aab" "$ALIAS" >/dev/null
-  jarsigner -verify "$OUT/EstudelyArk-$VER.aab" | tail -1
+  "$JARSIGNER" -verify "$OUT/EstudelyArk-$VER.aab" | tail -1
   echo "signed $OUT/EstudelyArk-$VER.aab"
 fi
 unset ARK_KS_PASS

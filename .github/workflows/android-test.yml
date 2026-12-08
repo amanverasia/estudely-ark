@@ -1,0 +1,64 @@
+name: Android test
+
+# Builds the Android app, runs its JVM unit tests and lint (debug variant only,
+# arm64-v8a + x86_64), so no emulator or ABI system images are needed.
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android-test.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      # Installs cmdline-tools, accepts the SDK licences and puts sdkmanager on PATH. The SDK "tools"
+      # package no longer exists upstream, so only platform-tools is requested.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install platform and build tools
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Unit tests and lint
+        working-directory: android
+        run: ./gradlew testDebugUnitTest lintDebug --console=plain --no-daemon
+
+      - name: Upload test reports and lint results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/tests/**
+            android/app/build/reports/lint-results-debug.html
+          retention-days: 7
+          if-no-files-found: ignore

@@ -296,7 +296,7 @@ final class LibraryMover {
     }
 
     /** Linux/Android directory fsync: makes file creation, renames and journal updates durable across power loss. */
-    private static void syncDirectory(File dir) throws IOException {
+    static void syncDirectory(File dir) throws IOException {
         if (dir == null) throw new IOException("missing parent folder");
         try (FileChannel channel = FileChannel.open(dir.toPath(), StandardOpenOption.READ)) {
             channel.force(true);

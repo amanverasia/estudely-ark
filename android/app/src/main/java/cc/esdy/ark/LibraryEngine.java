@@ -163,6 +163,44 @@ public final class LibraryEngine {
         edit.apply();
     }
 
+    /** Every non-pad file of the bundled torrent: pack-relative path to exact size. */
+    public Map<String, Long> torrentIndex() {
+        Map<String, Long> out = new java.util.LinkedHashMap<>();
+        FileStorage fs = ti.files();
+        String top = ti.name() + "/";
+        for (int i = 0; i < fs.numFiles(); i++) {
+            if (fs.padFileAt(i)) continue;
+            out.put(fs.filePath(i).substring(top.length()), fs.fileSize(i));
+        }
+        return out;
+    }
+
+    /** True when nothing is using or moving the library, so an import may write into it. */
+    public boolean importAllowed() {
+        return storageAvailable() && !isRunning() && !DownloadService.isRunning()
+                && !SeedJob.isActive() && !ImportService.isRunning();
+    }
+
+    /**
+     * Records subjects whose files an import has already written and hashed. Uses {@code commit()} because the
+     * files are on disk before this runs: a crash after it must not make the next session re-download them.
+     */
+    public synchronized void markImported(Set<String> ids) {
+        Set<String> selected = selected();
+        Set<String> verified = verified();
+        SharedPreferences.Editor edit = prefs.edit();
+        for (String id : ids) {
+            ModuleCatalog.Module m = catalog.find(id);
+            if (m == null) continue;
+            selected.add(id);
+            verified.add(id);
+            edit.remove("failed:" + id);
+            edit.putLong("progress:" + id, m.bytes);
+        }
+        if (!edit.putStringSet("selected", selected).putStringSet("verified", verified).commit())
+            android.util.Log.w("EstudelyArk", "could not save imported subjects");
+    }
+
     void cancelTransfers() {
         cancel = true;
         HttpURLConnection connection = webConnection;
@@ -273,6 +311,7 @@ public final class LibraryEngine {
         synchronized (this) {
             if (moving) throw new IllegalStateException("a library move is already running");
             if (recovering || moveRecoveryPending) throw new IllegalStateException("Finish the interrupted library move first");
+            if (ImportService.isRunning()) throw new IllegalStateException("Wait for the import to finish");
             if (session != null || stopping || DownloadService.isRunning() || SeedJob.isActive())
                 throw new IllegalStateException("Pause downloads and sharing before moving the library");
             if (!LibraryStorage.available(appContext, saveDir))
@@ -298,6 +337,8 @@ public final class LibraryEngine {
                     throw new IOException("could not save the new storage location");
                 saveDir = targetRoot;
                 switched[0] = true;
+                ReadingHistory.rewriteRoot(appContext, new File(sourceRoot, ti.name()).getAbsolutePath(),
+                        new File(targetRoot, ti.name()).getAbsolutePath());
                 prefs.edit().remove("resumeFor").apply();
             });
             log("Library moved to " + storageName());
@@ -329,6 +370,7 @@ public final class LibraryEngine {
 
     public synchronized void start() {
         if (session != null || stopping) return;
+        if (ImportService.isRunning()) { log("Wait for the import to finish"); return; }
         if (isMoving()) { log("Wait for the library move to finish"); return; }
         if (moveRecoveryPending) { log(recoveryMessage); return; }
         if (!LibraryStorage.available(appContext, saveDir)) {
@@ -733,6 +775,7 @@ public final class LibraryEngine {
         if (!storageAvailable()) throw new IOException(storageName() + " is unavailable");
         ModuleCatalog.Module m = catalog.find(module.id);
         if (m == null) throw new IllegalArgumentException("Unknown subject");
+        if (ImportService.isRunning()) throw new IllegalStateException("Wait for the import to finish");
         if (session != null || stopping || DownloadService.isRunning() || SeedJob.isActive())
             throw new IllegalStateException("Pause downloads and sharing before removing a subject");
         Set<String> ids = selected();

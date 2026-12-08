@@ -1,0 +1,217 @@
+package cc.esdy.ark;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.Uri;
+import android.os.IBinder;
+
+import java.util.ArrayList;
+
+/**
+ * Copies a chosen subset of a verified pack from a USB drive or SD card into the library.
+ *
+ * <p>The service re-verifies the manifest (the drive could have changed after the sheet was shown), then
+ * copies with per-file SHA-256, read-back and atomic renames. It releases the persisted URI grant when it
+ * ends. Progress is exposed through static fields so the activity can show it without binding.
+ */
+public class ImportService extends Service {
+    static final String CHANNEL = "imports";
+    static final String ACTION_START = "cc.esdy.ark.IMPORT_PACK";
+    static final String ACTION_CANCEL = "cc.esdy.ark.CANCEL_IMPORT";
+    static final String EXTRA_TREE = "tree";
+    static final String EXTRA_IDS = "ids";
+    static final String EXTRA_HTTP = "http";
+    private static final int NOTIFICATION_ID = 3;
+
+    private static volatile boolean running, cancelRequested;
+    private static volatile String progressText = "";
+    private static volatile int progressPercent = -1;
+    private static volatile PackImport.Summary lastSummary;
+    private Thread worker;
+
+    public static boolean isRunning() {
+        return running;
+    }
+
+    public static boolean isCancelRequested() {
+        return cancelRequested;
+    }
+
+    public static String progressText() {
+        return progressText;
+    }
+
+    public static int progressPercent() {
+        return progressPercent;
+    }
+
+    /** The finished import's summary once, then null (the activity shows it in a dialog). */
+    public static PackImport.Summary takeSummary() {
+        PackImport.Summary s = lastSummary;
+        lastSummary = null;
+        return s;
+    }
+
+    public static void start(Context c, Uri tree, ArrayList<String> ids) {
+        Intent i = new Intent(c, ImportService.class).setAction(ACTION_START)
+                .setData(tree)
+                .putStringArrayListExtra(EXTRA_IDS, ids);
+        c.startForegroundService(i);
+    }
+
+    /** Copies from another phone's PackServer over the local network; no tree grant is involved. */
+    public static void startHttp(Context c, String base, ArrayList<String> ids) {
+        Intent i = new Intent(c, ImportService.class).setAction(ACTION_START)
+                .putExtra(EXTRA_HTTP, base)
+                .putStringArrayListExtra(EXTRA_IDS, ids);
+        c.startForegroundService(i);
+    }
+
+    public static void cancel(Context c) {
+        cancelRequested = true;
+        if (!running) return;
+        c.startService(new Intent(c, ImportService.class).setAction(ACTION_CANCEL));
+    }
+
+    @Override public IBinder onBind(Intent i) {
+        return null;
+    }
+
+    private Notification note(String text, int pct) {
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent content = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent cancel = PendingIntent.getService(this, 1,
+                new Intent(this, ImportService.class).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = new Notification.Builder(this, CHANNEL)
+                .setContentTitle("Estudely Ark")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentIntent(content)
+                .addAction(new Notification.Action.Builder(null, "Cancel", cancel).build())
+                .setOngoing(true);
+        if (pct >= 0) b.setProgress(100, pct, false);
+        return b.build();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_CANCEL.equals(intent.getAction())) {
+            cancelRequested = true;
+            return START_NOT_STICKY;
+        }
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(CHANNEL, "Imports", NotificationManager.IMPORTANCE_LOW));
+        if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, note("Preparing import", -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        else startForeground(NOTIFICATION_ID, note("Preparing import", -1));
+        if (running || intent == null) return START_NOT_STICKY;
+        Uri tree = intent.getData();
+        String http = intent.getStringExtra(EXTRA_HTTP);
+        ArrayList<String> ids = intent.getStringArrayListExtra(EXTRA_IDS);
+        if ((tree == null && http == null) || ids == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        running = true;
+        cancelRequested = false;
+        progressText = "Preparing import…";
+        progressPercent = -1;
+        final Uri sourceTree = tree;
+        worker = new Thread(() -> run(sourceTree, http, ids), "ark-import");
+        worker.start();
+        return START_NOT_STICKY;
+    }
+
+    /** Android's foreground-service limit: treat it like Cancel. */
+    @Override public void onTimeout(int startId) {
+        cancelRequested = true;
+    }
+
+    private void run(Uri tree, String http, ArrayList<String> ids) {
+        PackImport.Summary summary = null;
+        LibraryEngine engine = LibraryEngine.get(this);
+        try {
+            PackImport.Source source = http != null ? new HttpPackSource(http) : new SafPackSource(this, tree);
+            PackImport.Manifest manifest = PackImport.readAndVerify(source, SshSig.releaseKey());
+            PackImport.checkCompatible(manifest, engine.torrentIndex());
+            java.util.List<PackImport.SubjectPlan> plans = PackImport.plan(manifest, engine.catalog,
+                    engine.packDir(), source, engine.verified());
+            java.util.Set<String> chosen = new java.util.HashSet<>(ids);
+            java.util.List<PackImport.SubjectPlan> wanted = new java.util.ArrayList<>();
+            for (PackImport.SubjectPlan p : plans) if (chosen.contains(p.module.id)) wanted.add(p);
+            summary = PackImport.copy(manifest, wanted, source, engine.packDir(), new PackImport.Progress() {
+                private long lastNote;
+                private int lastPercent = -1;
+
+                @Override public void subject(String id, PackImport.Status status) {
+                    ModuleCatalog.Module m = engine.catalog.find(id);
+                    progressText = "Copying " + (m == null ? id : m.title) + "…";
+                    notifyProgress(-1, false);
+                }
+
+                @Override public void file(String id, String rel, long done, long total) {
+                    int pct = total <= 0 ? 0 : (int) Math.min(100, done * 100 / total);
+                    progressPercent = pct;
+                    progressText = "Copying " + rel.substring(rel.lastIndexOf('/') + 1) + " (" + pct + "%)";
+                    notifyProgress(pct, false);
+                }
+
+                @Override public boolean cancelled() {
+                    return cancelRequested;
+                }
+
+                private void notifyProgress(int pct, boolean force) {
+                    long now = System.currentTimeMillis();
+                    if (!force && now - lastNote < 500 && pct == lastPercent) return;
+                    lastNote = now;
+                    lastPercent = pct;
+                    getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, note(progressText, pct));
+                }
+            }, engine::markImported);
+            if (summary.cancelled) progressText = "Import cancelled";
+            else progressText = summary.imported + " imported";
+        } catch (Exception e) {
+            android.util.Log.w("EstudelyArk", "import failed", e);
+            summary = new PackImport.Summary();
+            summary.failed = 1;
+            progressText = "Import failed: " + e.getMessage();
+        } finally {
+            running = false;
+            lastSummary = summary;
+            if (tree != null) releaseTree(tree);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+        }
+    }
+
+    private void releaseTree(Uri tree) {
+        try {
+            getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+            // Nothing persisted (the picker may not offer persistable grants).
+        }
+        getSharedPreferences("library", MODE_PRIVATE).edit().remove("importTree").apply();
+    }
+
+    /** Releases a grant left behind by a process death mid-import. */
+    static void releaseOrphan(Context c, Uri tree) {
+        try {
+            c.getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+        }
+        c.getSharedPreferences("library", Context.MODE_PRIVATE).edit().remove("importTree").apply();
+    }
+
+    static Uri savedTree(Context c) {
+        String s = c.getSharedPreferences("library", Context.MODE_PRIVATE).getString("importTree", null);
+        return s == null ? null : Uri.parse(s);
+    }
+
+    static void saveTree(Context c, Uri tree) {
+        c.getSharedPreferences("library", Context.MODE_PRIVATE).edit().putString("importTree", tree.toString()).apply();
+    }
+}

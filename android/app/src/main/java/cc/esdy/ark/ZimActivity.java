@@ -24,15 +24,6 @@ import java.util.concurrent.Executors;
 
 import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
-import org.kiwix.libzim.Entry;
-import org.kiwix.libzim.Query;
-import org.kiwix.libzim.Search;
-import org.kiwix.libzim.SearchIterator;
-import org.kiwix.libzim.Searcher;
-import org.kiwix.libzim.SuggestionItem;
-import org.kiwix.libzim.SuggestionIterator;
-import org.kiwix.libzim.SuggestionSearch;
-import org.kiwix.libzim.SuggestionSearcher;
 
 /** Reads one ZIM archive offline, with title suggestions and full-text search. */
 public class ZimActivity extends ArkActivity {
@@ -51,11 +42,14 @@ public class ZimActivity extends ArkActivity {
     /** Copies of PDFs taken out of archives are kept this long, then removed. */
     static final long PDF_COPY_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
     private boolean openingPdf;
+    /** The archive on disk, used for the "continue reading" history and the toolbar title. */
+    private File archiveFile;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         new JNIKiwix(this);
         File f = new File(getIntent().getStringExtra("path"));
+        archiveFile = f;
         ui = new ArkUi(this);
         ui.applyWindow(this);
         String title = ModuleActivity.displayName(f);
@@ -127,9 +121,13 @@ public class ZimActivity extends ArkActivity {
                 contentsOpen = false;
                 web.evaluateJavascript("window.arkHasContents&&window.arkHasContents()",
                         v -> contents.setVisibility("true".equals(v) ? View.VISIBLE : View.GONE));
+                rememberReading();
             };
             web.setWebViewClient(client);
-            web.loadUrl(client.mainUrl());
+            String entry = getIntent().getStringExtra("entry");
+            boolean hasEntry = entry != null && !entry.isEmpty()
+                    && Boolean.TRUE.equals(client.read(a -> a.hasEntryByPath(entry), false));
+            web.loadUrl(hasEntry ? "https://" + ZimWebClient.HOST + "/" + Uri.encode(entry, "/") : client.mainUrl());
         } catch (Exception e) {
             TextView error = ui.text("Could not open " + f.getName() + ": " + e.getMessage(), 14, ui.ink, false);
             error.setPadding(ui.dp(22), ui.dp(15), ui.dp(22), ui.dp(18));
@@ -152,93 +150,35 @@ public class ZimActivity extends ArkActivity {
         // Full-text search in a large archive (Wikipedia is 3.5 GB) can take a while on a slow phone. On the main
         // thread the whole screen stopped responding until it finished.
         worker.execute(() -> {
-            List<Result> found = find(text);
+            List<ZimSearch.Result> found = new ArrayList<>();
+            try {
+                client.read(a -> {
+                    found.addAll(ZimSearch.find(a, text, 25));
+                    return null;
+                }, null);
+            } catch (Exception e) {
+                android.util.Log.w("EstudelyArk", "search failed", e);
+            }
             runOnUiThread(() -> {
                 if (generation != searchGeneration || isDestroyed()) return;
                 results.removeAllViews();
-                for (Result r : found) addResult(r.title, r.path, r.pdf);
+                for (ZimSearch.Result r : found) addResult(r.title, r.path, r.pdf);
                 if (found.isEmpty()) addResult("Nothing found. Try another word.", null, false);
             });
         });
     }
 
-    private static final class Result {
-        final String title, path;
-        final boolean pdf;
-        Result(String title, String path, boolean pdf) { this.title = title; this.path = path; this.pdf = pdf; }
-    }
-
-    /** Full-text results, or title suggestions when there are none. Runs on the worker thread. */
-    private List<Result> find(String text) {
-        List<Result> found = new ArrayList<>();
-        try {
-            client.read(a -> {
-                // libzim's Java SearchIterator.next() returns the current Entry and advances to the next one;
-                // reading from the iterator itself afterwards would skip the first match and throw on the last one.
-                if (a.hasFulltextIndex()) {
-                    Searcher searcher = null;
-                    Query q = null;
-                    Search s = null;
-                    SearchIterator it = null;
-                    try {
-                        searcher = new Searcher(a);
-                        q = new Query(text);
-                        s = searcher.search(q);
-                        it = s.getResults(0, 25);
-                        while (it.hasNext()) {
-                            try {
-                                Entry entry = it.next();
-                                if (entry == null) break;
-                                String entryPath = entry.getPath();
-                                String entryTitle = entry.getTitle();
-                                if (entryTitle == null || entryTitle.isEmpty()) entryTitle = entryPath;
-                                found.add(new Result(entryTitle, entryPath, ZimWebClient.isPdf(a, entryPath)));
-                            } catch (Exception end) {
-                                android.util.Log.w("EstudelyArk", "full-text results ended early", end);
-                                break;
-                            }
-                        }
-                    } catch (Exception e) {
-                        android.util.Log.w("EstudelyArk", "full-text search failed", e);
-                    } finally {
-                        if (it != null) it.dispose();
-                        if (s != null) s.dispose();
-                        if (q != null) q.dispose();
-                        if (searcher != null) searcher.dispose();
-                    }
-                }
-                if (found.isEmpty()) { // fall back to title suggestions
-                    SuggestionSearcher searcher = null;
-                    SuggestionSearch s = null;
-                    SuggestionIterator it = null;
-                    try {
-                        searcher = new SuggestionSearcher(a);
-                        s = searcher.suggest(text);
-                        it = s.getResults(0, 25);
-                        while (it.hasNext()) {
-                            try {
-                                SuggestionItem item = it.next();
-                                if (item == null) break;
-                                found.add(new Result(item.getTitle(), item.getPath(), ZimWebClient.isPdf(a, item.getPath())));
-                            } catch (Exception end) {
-                                android.util.Log.w("EstudelyArk", "suggestions ended early", end);
-                                break;
-                            }
-                        }
-                    } catch (Exception e) {
-                        android.util.Log.w("EstudelyArk", "suggestion search failed", e);
-                    } finally {
-                        if (it != null) it.dispose();
-                        if (s != null) s.dispose();
-                        if (searcher != null) searcher.dispose();
-                    }
-                }
-                return null;
-            }, null);
-        } catch (Exception e) {
-            android.util.Log.w("EstudelyArk", "search failed", e);
-        }
-        return found;
+    /** Saves the article on screen for the Library's "Continue reading" row. */
+    private void rememberReading() {
+        if (archiveFile == null || web == null) return;
+        Uri url = Uri.parse(web.getUrl() == null ? "" : web.getUrl());
+        if (!ZimWebClient.HOST.equals(url.getHost())) return;
+        String path = url.getPath();
+        if (path == null || path.length() < 2) return;
+        String entry = path.substring(1);
+        String title = web.getTitle();
+        if (title == null || title.trim().isEmpty()) title = entry;
+        ReadingHistory.record(this, archiveFile.getAbsolutePath(), ModuleActivity.displayName(archiveFile), entry, title.trim());
     }
 
     private void addResult(String title, String path, boolean pdf) {
