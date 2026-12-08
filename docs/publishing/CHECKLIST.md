@@ -13,7 +13,7 @@ For each release (released so far: 2.0, 2.0.1, 2.1, 2.1.1 and 2.1.2, 17-18 Nov 2
 3. Checks: every APK carries certificate `9cf9432f…447d`; `apksigcopier compare` of each signed APK against its unsigned build passes; install over the previous release on the emulator (or a phone) keeps downloaded subjects; open a subject.
 
 ## 3. GitHub release (public repository)
-1. Sync the public repository: `scripts/export_public.py` into an empty folder, copy over `~/Projects/estudely-ark-public` (keep its `.git`), review, commit, push. Check its `android/` matches the source that was built.
+1. Sync the public repository: `scripts/export_public.py` into an empty folder, clone the public repository into another empty folder, copy the export over the clone (keep its `.git`), review, commit, push. Check its `android/` matches the source that was built.
 2. Tag `v<ver>` there and push the tag.
 3. `gh release create v<ver>` with the four APKs and an APK-only `SHA256SUMS` (the signing run's file also lists the AAB, which isn't attached), notes from step 1. Compare GitHub's asset digests with the local files.
 4. Site: point the direct-download link in `site/public/index.html` at the new universal APK, deploy, check the live page.
