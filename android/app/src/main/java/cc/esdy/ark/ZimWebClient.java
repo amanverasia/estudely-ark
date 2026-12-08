@@ -11,7 +11,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.kiwix.libzim.Archive;
-import org.kiwix.libzim.Entry;
 import org.kiwix.libzim.Item;
 
 /**
@@ -87,13 +86,40 @@ public final class ZimWebClient extends WebViewClient {
         return page.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /** Lets requests and searches read the archive on several threads while close() waits for them to finish. */
+    private final java.util.concurrent.locks.ReentrantReadWriteLock lock = new java.util.concurrent.locks.ReentrantReadWriteLock();
+    private boolean closed;
+
+    /** One read of the archive. */
+    public interface Read<T> { T apply(Archive archive) throws Exception; }
+
     public ZimWebClient(Archive archive) { this.archive = archive; }
 
+    /**
+     * Runs a read of the archive on any thread, unless the archive has been closed (then returns `closed`).
+     * Every use of the archive goes through here, so close() never frees it in the middle of a read.
+     */
+    public <T> T read(Read<T> read, T whenClosed) throws Exception {
+        lock.readLock().lock();
+        try { return closed ? whenClosed : read.apply(archive); }
+        finally { lock.readLock().unlock(); }
+    }
+
+    /** Frees the archive's native memory and file handles once nothing is reading it. Call off the UI thread. */
+    public void close() {
+        lock.writeLock().lock();
+        try {
+            if (closed) return;
+            closed = true;
+            archive.dispose();
+        } finally { lock.writeLock().unlock(); }
+    }
+
     public String mainUrl() throws Exception {
-        Entry main = archive.getMainEntry();
         // The main entry is usually a redirect to the real front page.
-        Item item = main.getItem(true);
-        return "https://" + HOST + "/" + Uri.encode(item.getPath(), "/");
+        String path = read(a -> a.getMainEntry().getItem(true).getPath(), null);
+        if (path == null) throw new IllegalStateException("the archive is closed");
+        return "https://" + HOST + "/" + Uri.encode(path, "/");
     }
 
     @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
@@ -101,18 +127,21 @@ public final class ZimWebClient extends WebViewClient {
         if (!"https".equals(u.getScheme()) || !HOST.equals(u.getHost())) return blocked();
         String path = u.getPath(); // already percent-decoded; query and fragment are not part of it
         if (path == null || path.length() < 2) return notFound();
-        path = path.substring(1);
+        final String entry = path.substring(1);
         try {
-            if (!archive.hasEntryByPath(path)) return notFound();
-            Item item = archive.getEntryByPath(path).getItem(true);
-            String mime = item.getMimetype();
-            String type = mime, charset = null;
-            int semi = mime.indexOf(';');
-            if (semi >= 0) type = mime.substring(0, semi).trim();
-            if (type.startsWith("text/") || type.endsWith("javascript") || type.endsWith("json")) charset = "utf-8";
-            byte[] data = item.getData().getData();
-            if ("text/html".equals(type)) data = withPhoneLayout(data, darkPages ? ALLOW_DARKENING : "");
-            WebResourceResponse r = new WebResourceResponse(type, charset, new ByteArrayInputStream(data));
+            WebResourceResponse r = read(a -> {
+                if (!a.hasEntryByPath(entry)) return null;
+                Item item = a.getEntryByPath(entry).getItem(true);
+                String mime = item.getMimetype();
+                String type = mime, charset = null;
+                int semi = mime.indexOf(';');
+                if (semi >= 0) type = mime.substring(0, semi).trim();
+                if (type.startsWith("text/") || type.endsWith("javascript") || type.endsWith("json")) charset = "utf-8";
+                byte[] data = item.getData().getData();
+                if ("text/html".equals(type)) data = withPhoneLayout(data, darkPages ? ALLOW_DARKENING : "");
+                return new WebResourceResponse(type, charset, new ByteArrayInputStream(data));
+            }, null);
+            if (r == null) return notFound();
             Map<String, String> h = new HashMap<>();
             h.put("Cache-Control", "no-store");
             r.setResponseHeaders(h);
@@ -133,13 +162,18 @@ public final class ZimWebClient extends WebViewClient {
         if (onPdf != null && path != null && path.length() > 1) {
             try {
                 String p = path.substring(1);
-                if (archive.hasEntryByPath(p) && archive.getEntryByPath(p).getItem(true).getMimetype().startsWith("application/pdf")) {
+                if (Boolean.TRUE.equals(read(a -> isPdf(a, p), false))) {
                     onPdf.accept(p);
                     return true;
                 }
             } catch (Exception ignored) {}
         }
         return false;
+    }
+
+    /** True when the archive holds `path` and it is a PDF (the WebView can't show those). */
+    static boolean isPdf(Archive a, String path) throws Exception {
+        return a.hasEntryByPath(path) && a.getEntryByPath(path).getItem(true).getMimetype().startsWith("application/pdf");
     }
 
     private static WebResourceResponse blocked() {
