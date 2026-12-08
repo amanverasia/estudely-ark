@@ -29,6 +29,24 @@ public final class PackWebClient extends WebViewClient {
 
     public PackWebClient(File root) { this.root = root; }
 
+    /**
+     * Largest body sent for one Range request. A longer range gets a shorter 206 with an accurate Content-Range
+     * (allowed by RFC 9110), and the client asks again for the rest. Without a cap, "bytes=0-" on the 2.6 GB map
+     * file meant one allocation for the whole file. The map viewer's own requests are far smaller than this.
+     */
+    static final long MAX_RANGE_BYTES = 32L * 1024 * 1024;
+
+    /** {start, end} (inclusive) for a "bytes=" range on a file of length len, capped at MAX_RANGE_BYTES; null if unsatisfiable. */
+    static long[] range(String spec, long len) {
+        String[] p = spec.substring(6).split("-", 2);
+        long start, end;
+        if (p[0].isEmpty()) { start = Math.max(0, len - Long.parseLong(p[1])); end = len - 1; }
+        else { start = Long.parseLong(p[0]); end = p.length > 1 && !p[1].isEmpty() ? Math.min(Long.parseLong(p[1]), len - 1) : len - 1; }
+        if (start < 0 || start > end || start >= len) return null;
+        end = Math.min(end, start + MAX_RANGE_BYTES - 1);
+        return new long[]{start, end};
+    }
+
     static final String RANGE_SHIM = "<script>(function(){var f=window.fetch;window.fetch=function(u,o){try{"
         + "var h=new Headers(o&&o.headers),r=h.get('Range');"
         + "if(r&&typeof u==='string'){h.delete('Range');var x=new URL(u,location.href);x.searchParams.set('ark-range',r);"
@@ -81,11 +99,9 @@ public final class PackWebClient extends WebViewClient {
                 return new WebResourceResponse(type, charset, 200, "OK", h, new ByteArrayInputStream(html.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             }
             if (range != null && range.startsWith("bytes=")) {
-                String[] p = range.substring(6).split("-", 2);
-                long start, end;
-                if (p[0].isEmpty()) { start = Math.max(0, len - Long.parseLong(p[1])); end = len - 1; }
-                else { start = Long.parseLong(p[0]); end = p.length > 1 && !p[1].isEmpty() ? Math.min(Long.parseLong(p[1]), len - 1) : len - 1; }
-                if (start > end || start >= len) return error(416, "Range Not Satisfiable");
+                long[] r = range(range, len);
+                if (r == null) return error(416, "Range Not Satisfiable");
+                long start = r[0], end = r[1];
                 byte[] buf = new byte[(int) (end - start + 1)];
                 try (RandomAccessFile raf = new RandomAccessFile(f, "r")) { raf.seek(start); raf.readFully(buf); }
                 h.put("Content-Range", "bytes " + start + "-" + end + "/" + len);
