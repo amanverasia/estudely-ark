@@ -26,3 +26,6 @@ scripts/local.env
 
 # Design mockup archives (the unpacked folders are kept)
 design/*.zip
+# Google Cloud service-account keys (Play upload key lives in ~/.estudely)
+*service-account*.json
+*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json

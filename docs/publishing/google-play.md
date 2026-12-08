@@ -100,6 +100,22 @@ Upload `ark-play-signing-key.zip` on that page. Delete the zip afterwards (it ho
 - After 12+ testers have been opted in for 14 consecutive days: Dashboard → Apply for production. Use 2.1.2 (or a newer bundle) for the production release.
 - Build evidence (18 Nov 2026): 27/27 JVM tests, release lint 0 errors (33 warnings); debug 2.1.2 on the moto g52 checked the zimgit search fix, a PDF inside the archive, PDF zoom, and the DevDocs C search regression.
 
+## 5d. Publishing 2.1.3
+
+- Test and release → pick the track Play currently serves (Production if access was granted, otherwise Closed testing → the existing track) → Create release.
+- Upload `release/android/v2.1.3/EstudelyArk-2.1.3.aab` (version code 2130; signed with Aman's key; SHA-256 `59118de0…d06cc` in its `SHA256SUMS`). It supersedes 2.1.2 (whose bundle had not been uploaded to Play as of 18 Nov).
+- Release name `2.1.3`; release notes (en-US) from `fastlane/metadata/android/en-US/changelogs/2130.txt` (346/500 characters).
+- Full rollout. 2.1.3 installs over any earlier version with the same signing key, keeping downloaded subjects and settings.
+- Build evidence (8 Dec 2026): 34/34 JVM tests, release lint 0 errors; debug 2.1.3 checked on an Android 16 emulator on a second machine; GitHub release v2.1.3 carries APKs from the same build.
+
+Done 8 Dec 2026: 2.1.3 (2130) is live on the production track (uploaded by Aman in Console).
+
+## 5e. Uploading from the Mac (Play Developer API)
+
+Decision (Aman, 8 Dec 2026): no more test tracks; every release goes straight to production. The alpha (closed) and beta (open) tracks are paused in Console.
+
+`uv run scripts/play_upload.py release/android/vX/EstudelyArk-X.aab` (production by default) uploads the signed bundle and creates a **draft** release with notes from `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`; Aman checks it and rolls it out in Console. `--list` shows each track's releases without changing anything. Other releases on the track are kept; an older draft on that track is replaced. The service account key stays in `~/.estudely/play-service-account.json`; the script never signs.
+
 ## 6. Takedown risks to keep in mind
 
 - Content licences: Hesperian, PhET and iFixit are non-commercial. The app is free with no ads, which keeps it compatible; never add paid features.
