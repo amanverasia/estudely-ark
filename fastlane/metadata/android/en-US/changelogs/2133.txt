@@ -1,0 +1,1 @@
+Archive search runs in the background so large books stay responsive, and full-text search no longer skips the top match or triggers libzim iterator warnings. Closing a book frees native memory, PDF copies run off the main thread with daily cache cleanup, and the offline map caps large range reads at 32 MiB. Updating keeps downloaded subjects.

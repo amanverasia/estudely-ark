@@ -300,3 +300,17 @@ Debug 2.1.2 built on a second machine (JDK 21, SDK 36) and installed beside the 
 - Tapped the "Philmont Trail Cookbook" PDF (44 pages): it opens in the PDF viewer; the + button zooms the page.
 - DevDocs C search "bsearch" still lists Algorithms, qsort_s and Standard library header <stdlib.h>; opening Algorithms renders. Its overview table now shows `qsort`, `qsort_s` and `(C11)` on separate lines instead of `qsortqsort_s`; the same rule covers See also rows.
 - Signed release check (Aman signed with `scripts/sign_apk.sh`, 18 Nov): all five SHA-256 sums pass; APK and AAB certificates are Aman's `9cf9432f…447d`; `jarsigner -verify` passes on the AAB. The signed arm64 APK installed over 2.1.1 on the moto g52 (2112 → 2122, 2.1.1 → 2.1.2) and launched without a crash; logcat clean. Reproducibility (arm64 APK only; the other ABIs were not re-checked): `apksigcopier` 1.1.1 on Python 3.12 copies the signature onto the unsigned build from a second machine and the result is byte-identical to the signed APK (`compare` passes). Run under Python 3.15.2 the same tool reports a false `CHUNKED_SHA512 digest mismatch`: it writes the three v1 signature entries without the UTF-8 name flag (0x0800), the only bytes that differ. Use an older Python (3.12 here) for this check.
+
+## Android 2.1.3 background search, iterator fix, and map range cap (8 Dec 2026)
+
+Built on a second machine (JDK 21, SDK 36; version codes 2130–2133): **34/34 JVM unit tests** pass (including new `PackWebClientTest` and `ZimWebClientTest`), debug & release lint **0 errors** (33 warnings).
+
+- **Root-cause fix (`ZimActivity`):** `SearchIterator.next()` in `libkiwix:2.7.0` returns the current `Entry` and advances the iterator; calling `it.getTitle()`/`it.getPath()` after `it.next()` skipped the top match and threw checked `java.lang.Exception: Cannot get entry for end iterator` on the last match. `ZimActivity.find()` now reads from the returned `Entry` (and disposes `Query` + guards `Searcher`/`Search`/`SearchIterator` in `finally`).
+- **Emulator verification (Android 16 x86_64, `2.1.3-debug` / `2133`, offline fixtures):**
+  - About screen shows `Version 2.1.3-debug (2133)` matching the installed ABI split `versionCode`.
+  - Opening `ZimActivity` deleted a 3-day-old `stale_old.pdf` in `cache/zim-pdf/` while keeping `fresh_keep.pdf`.
+  - Python DevDocs (`devdocs_en_python_2026-10.zim`): `asyncio` and `dict` each returned 4 full-text results and opened articles without UI freeze.
+  - `zimgit-water_en_2024-08.zim`: `"water"` returned its indexed `home` entry, `"zzzznoresult"` showed `"Nothing found. Try another word."`, and tapping an embedded PDF copied `files_Water__1_.pdf` (117,197 bytes, no `.tmp` left behind) in the background and opened `PdfActivity` (`Page 1 of 4`).
+  - `PdfActivity` regression (`en_wtnd_2025_01.pdf`): Next to page 3, `+`/`−` zoom, and restoring `Page 3 of 16` on reopen all pass.
+  - Offline Map of India (`delhi.pmtiles`, 34.4 MB > 32 MiB cap, packed `fonts/glyphs.bin`): renders Delhi tiles and labels cleanly (`state {"err":"","w":411,"h":783,"gl":true,"bar":10}`, 8 HTTP `206` responses via `ark-range`).
+  - Three open → search → Back cycles kept the same process alive with **0** iterator errors/warnings, crashes, Scudo aborts, or ANRs across 19,855 logcat lines.

@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 
 import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
+import org.kiwix.libzim.Entry;
 import org.kiwix.libzim.Query;
 import org.kiwix.libzim.Search;
 import org.kiwix.libzim.SearchIterator;
@@ -49,6 +50,7 @@ public class ZimActivity extends ArkActivity {
     private int searchGeneration;
     /** Copies of PDFs taken out of archives are kept this long, then removed. */
     static final long PDF_COPY_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
+    private boolean openingPdf;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -141,7 +143,7 @@ public class ZimActivity extends ArkActivity {
     private void search(String text) {
         results.removeAllViews();
         final int generation = ++searchGeneration;
-        if (text.trim().isEmpty() || client == null) { resultsScroll.setVisibility(View.GONE); return; }
+        if (text.trim().isEmpty() || client == null || worker.isShutdown()) { resultsScroll.setVisibility(View.GONE); return; }
         query.clearFocus();
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(query.getWindowToken(), 0);
@@ -171,47 +173,64 @@ public class ZimActivity extends ArkActivity {
         List<Result> found = new ArrayList<>();
         try {
             client.read(a -> {
-                // libzim's Java binding can report hasNext() on an empty result set and then throw while reading the
-                // entry ("Cannot get entry for end iterator"); zimgit archives, which have no title index, do this.
-                // Treat that as the end of the list, log it, and keep the search usable.
-                try {
-                    if (a.hasFulltextIndex()) {
-                        Searcher searcher = new Searcher(a);
-                        Search s = searcher.search(new Query(text));
-                        SearchIterator it = s.getResults(0, 25);
-                        try {
-                            while (it.hasNext()) {
-                                try {
-                                    it.next();
-                                    found.add(new Result(it.getTitle(), it.getPath(), ZimWebClient.isPdf(a, it.getPath())));
-                                } catch (RuntimeException end) {
-                                    android.util.Log.w("EstudelyArk", "full-text results ended early", end);
-                                    break;
-                                }
+                // libzim's Java SearchIterator.next() returns the current Entry and advances to the next one;
+                // reading from the iterator itself afterwards would skip the first match and throw on the last one.
+                if (a.hasFulltextIndex()) {
+                    Searcher searcher = null;
+                    Query q = null;
+                    Search s = null;
+                    SearchIterator it = null;
+                    try {
+                        searcher = new Searcher(a);
+                        q = new Query(text);
+                        s = searcher.search(q);
+                        it = s.getResults(0, 25);
+                        while (it.hasNext()) {
+                            try {
+                                Entry entry = it.next();
+                                if (entry == null) break;
+                                String entryPath = entry.getPath();
+                                String entryTitle = entry.getTitle();
+                                if (entryTitle == null || entryTitle.isEmpty()) entryTitle = entryPath;
+                                found.add(new Result(entryTitle, entryPath, ZimWebClient.isPdf(a, entryPath)));
+                            } catch (Exception end) {
+                                android.util.Log.w("EstudelyArk", "full-text results ended early", end);
+                                break;
                             }
-                        } finally { it.dispose(); s.dispose(); searcher.dispose(); }
+                        }
+                    } catch (Exception e) {
+                        android.util.Log.w("EstudelyArk", "full-text search failed", e);
+                    } finally {
+                        if (it != null) it.dispose();
+                        if (s != null) s.dispose();
+                        if (q != null) q.dispose();
+                        if (searcher != null) searcher.dispose();
                     }
-                } catch (Exception e) {
-                    android.util.Log.w("EstudelyArk", "full-text search failed", e);
                 }
                 if (found.isEmpty()) { // fall back to title suggestions
+                    SuggestionSearcher searcher = null;
+                    SuggestionSearch s = null;
+                    SuggestionIterator it = null;
                     try {
-                        SuggestionSearcher searcher = new SuggestionSearcher(a);
-                        SuggestionSearch s = searcher.suggest(text);
-                        SuggestionIterator it = s.getResults(0, 25);
-                        try {
-                            while (it.hasNext()) {
-                                try {
-                                    SuggestionItem item = it.next();
-                                    found.add(new Result(item.getTitle(), item.getPath(), ZimWebClient.isPdf(a, item.getPath())));
-                                } catch (RuntimeException end) {
-                                    android.util.Log.w("EstudelyArk", "suggestions ended early", end);
-                                    break;
-                                }
+                        searcher = new SuggestionSearcher(a);
+                        s = searcher.suggest(text);
+                        it = s.getResults(0, 25);
+                        while (it.hasNext()) {
+                            try {
+                                SuggestionItem item = it.next();
+                                if (item == null) break;
+                                found.add(new Result(item.getTitle(), item.getPath(), ZimWebClient.isPdf(a, item.getPath())));
+                            } catch (Exception end) {
+                                android.util.Log.w("EstudelyArk", "suggestions ended early", end);
+                                break;
                             }
-                        } finally { it.dispose(); s.dispose(); searcher.dispose(); }
+                        }
                     } catch (Exception e) {
                         android.util.Log.w("EstudelyArk", "suggestion search failed", e);
+                    } finally {
+                        if (it != null) it.dispose();
+                        if (s != null) s.dispose();
+                        if (searcher != null) searcher.dispose();
                     }
                 }
                 return null;
@@ -240,20 +259,32 @@ public class ZimActivity extends ArkActivity {
 
     /** Copies a PDF out of the archive to the cache (on the worker thread) and opens it in the PDF viewer. */
     private void openPdf(String path) {
-        if (client == null) return;
+        if (client == null || openingPdf || worker.isShutdown()) return;
+        openingPdf = true;
         worker.execute(() -> {
+            File tmp = null;
             try {
                 byte[] data = client.read(a -> a.getEntryByPath(path).getItem(true).getData().getData(), null);
-                if (data == null) return;
+                if (data == null) {
+                    runOnUiThread(() -> openingPdf = false);
+                    return;
+                }
                 File dir = new File(getCacheDir(), "zim-pdf");
                 dir.mkdirs();
-                File out = new File(dir, path.replaceAll("[^A-Za-z0-9._-]", "_"));
-                java.nio.file.Files.write(out.toPath(), data);
+                String safeName = path.replaceAll("[^A-Za-z0-9._-]", "_");
+                File out = new File(dir, safeName);
+                tmp = new File(dir, safeName + ".tmp");
+                java.nio.file.Files.write(tmp.toPath(), data);
+                java.nio.file.Files.move(tmp.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                tmp = null;
                 runOnUiThread(() -> {
+                    openingPdf = false;
                     if (!isDestroyed()) startActivity(new android.content.Intent(this, PdfActivity.class).putExtra("path", out.getAbsolutePath()));
                 });
             } catch (Exception e) {
+                if (tmp != null) tmp.delete();
                 runOnUiThread(() -> {
+                    openingPdf = false;
                     if (!isDestroyed()) android.widget.Toast.makeText(this, "Could not open the PDF: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
                 });
             }

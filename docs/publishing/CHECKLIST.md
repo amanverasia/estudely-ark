@@ -1,6 +1,6 @@
 # Android release checklist
 
-For each release (released so far: 2.0, 2.0.1, 2.1 and 2.1.1, 17-18 Nov 2026; 2.1.2 prepared 18 Nov 2026). Public copy and uploads need Aman's approval of the text and the destination first.
+For each release (released so far: 2.0, 2.0.1, 2.1, 2.1.1 and 2.1.2, 17-18 Nov 2026; 2.1.3 prepared 8 Dec 2026). Public copy and uploads need Aman's approval of the text and the destination first.
 
 ## 1. Version
 - `android/app/build.gradle.kts`: raise `baseVersionCode` (2.0 = 200, 2.0.1 = 201, 2.1 = 210) and `versionName`. Version codes come out as base x 10 + ABI: 0 universal, 1 armeabi-v7a, 2 arm64-v8a, 3 x86_64.
@@ -24,10 +24,9 @@ For each release (released so far: 2.0, 2.0.1, 2.1 and 2.1.1, 17-18 Nov 2026; 2.
 - Before tagging, a local check is cheap: on the build machine, `fdroid build cc.esdy.ark:<code>` in `~/estudely-android/fdroiddata` (point the recipe at the new commit), then `apksigcopier compare` against the signed APKs.
 - Recipe edits must match `fdroid rewritemeta` from fdroidserver master byte for byte (including trailing spaces), so push files rather than paste them in the web editor.
 
-## 5. Google Play (personal account accepted into Play Console 18 Nov 2026)
-- Play App Signing: upload Aman's own key as the app signing key (Play Console offers "use existing key", via its PEPK tool) so Play, GitHub and F-Droid installs update each other. The same key signs uploads.
-- Upload `release/android/v<ver>/EstudelyArk-<ver>.aab`.
-- New personal accounts: closed test with at least 12 testers for 14 days before production access.
+## 5. Google Play (live at https://play.google.com/store/apps/details?id=cc.esdy.ark)
+- Play App Signing: Aman's own key (`9cf9432f…447d`) is enrolled via PEPK so Play, GitHub and F-Droid installs update each other. The same key signs uploads.
+- Upload `release/android/v<ver>/EstudelyArk-<ver>.aab` to Play Console (keep track and declarations in sync).
 - Store listing: text, screenshots, 512 x 512 icon and 1024 x 500 feature graphic from `fastlane/metadata/android/en-US/`.
 - Privacy policy URL: https://ark.esdy.cc/privacy (`site/public/privacy.html`, live since 17 Nov 2026).
 - Data safety: no data collected or shared; BitTorrent exposes the IP address to peers and trackers (disclosed in the policy).

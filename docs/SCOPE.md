@@ -1,6 +1,6 @@
 # Estudely Ark: Scope
 
-Status: v0.7, 18 November 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1 (SD-card storage, phone-friendly DevDocs) and 2.1.1 (PDF zoom, remembered page, archive titles) and 2.1.2 (search fixes) released on GitHub 18 Nov 2026; F-Droid under review; Google Play next (account accepted 18 Nov).** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
+Status: v0.8, 8 December 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1, 2.1.1 and 2.1.2 released on GitHub 18 Nov 2026; 2.1.3 prepared 8 Dec 2026; Google Play live (https://play.google.com/store/apps/details?id=cc.esdy.ark); F-Droid under review.** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
 
 This document says what we are building, in what order, and what "done" means. It replaces the earlier brief's "proposals" where Aman has since decided. Exact byte figures live in [`manifest/candidates.tsv`](../manifest/candidates.tsv). This file only summarises them.
 
@@ -74,10 +74,10 @@ Out of scope for v1:
 - First fixes from the prototype: libtorrent4j drops trackers and web seeds (fixed in the prototype); the Internet Archive web seed fails over HTTPS on Android (fixed: the app fetches it with Android's HTTPS).
 - Downloads wait for Wi-Fi unless the user ticks "Download over mobile data too" (off by default). Sharing is off by default.
 
-**v2.0 released on GitHub 17 Nov 2026** (https://github.com/amanverasia/estudely-ark/releases/tag/v2.0; signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`). F-Droid and Google Play to follow. **v2.0.1 released 17 Nov 2026** (Bookshelf redesign, https://github.com/amanverasia/estudely-ark/releases/tag/v2.0.1). F-Droid submission: merge request 57820, pipeline green, awaiting review.
+**v2.0 released on GitHub 17 Nov 2026** (https://github.com/amanverasia/estudely-ark/releases/tag/v2.0; signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`). **v2.0.1 released 17 Nov 2026** (Bookshelf redesign, https://github.com/amanverasia/estudely-ark/releases/tag/v2.0.1). Google Play is live (https://play.google.com/store/apps/details?id=cc.esdy.ark). F-Droid submission: merge request 57820, pipeline green, awaiting review.
 
 **v2.0 status (17 Nov 2026), emulator and Pixel 9a (Android 17):** done and tested: module picker with sizes and free-space check, foreground download service, Wi-Fi-only downloads, web-seed fallback, signature + SHA-256 verification with the built-in key, ZIM reader with full-text search, PDF viewer, offline India map with place search, sharing on Wi-Fi while charging (JobScheduler). Details and the bugs fixed on the way: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md).
-Done since: release build (`cc.esdy.ark`, per-ABI + universal APKs and a Play bundle, debug hooks inert), reproducible builds (F-Droid's build of each tag matches the signed APKs), signing on a Mac, `onTimeout` handling, a real upload test, app icon and store listing, the 2.0.1 bookshelf redesign. Still open for v2: Google Play (Aman's account, last); F-Droid review (merge request 57820); 2.0.1 on a real phone (tested on the emulator only); a full multi-GB download on a real phone; PDFs inside ZIM archives.
+Done since: release build (`cc.esdy.ark`, per-ABI + universal APKs and a Play bundle, debug hooks inert), reproducible builds (F-Droid's build of each tag matches the signed APKs), signing on a Mac, `onTimeout` handling, a real upload test, app icon and store listing, the 2.0.1 bookshelf redesign, Google Play publishing. Still open for v2: F-Droid review (merge request 57820); a full multi-GB download on a real phone.
 
 ### Android design update (approved 17 Nov 2026)
 
@@ -183,7 +183,7 @@ Tested on a clean profile, offline, for every platform marked supported:
 
 ## 9. Open decisions (Aman)
 
-- **Google Play:** Aman's personal developer account was accepted into Play Console (18 Nov 2026); Play is still the last channel. Next: Play App Signing with Aman's own key, a closed test with 12+ testers for 14 days, store listing and declarations (`docs/publishing/CHECKLIST.md`).
+- **Google Play:** Live at https://play.google.com/store/apps/details?id=cc.esdy.ark using Aman's own app signing key (`9cf9432f…447d`); new releases upload `.aab` bundles via Play Console (`docs/publishing/CHECKLIST.md`).
 - Decided 17 Nov 2026: name Estudely Ark, icon (serif A over an ark hull), channels GitHub releases + F-Droid + Google Play, public repository `amanverasia/estudely-ark` (GPL-3.0-or-later), APK signing key kept by Aman.
 - Later: the OpenStax and Gutenberg picks once sized.
 

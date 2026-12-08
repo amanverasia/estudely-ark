@@ -22,9 +22,9 @@ SIGNER="tools/android/apksigner.jar"
 VER=$(ssh -n -o BatchMode=yes -i "$K" "$W" "grep -o '\"versionName\": \"[^\"]*' $SRC/output-metadata.json | head -1" | sed 's/.*"//')
 OUT="release/android/v$VER"
 mkdir -p "$OUT/unsigned"
-scp -q -i "$K" "$W:$SRC/*-release-unsigned.apk" "$OUT/unsigned/"
+scp -i "$K" "$W:$SRC/*-release-unsigned.apk" "$OUT/unsigned/"
 AAB="estudely-ark-android/app/build/outputs/bundle/release/app-release.aab"
-scp -q -i "$K" "$W:$AAB" "$OUT/unsigned/" 2>/dev/null || echo "(no AAB on the build machine; run bundleRelease for Play)"
+scp -i "$K" "$W:$AAB" "$OUT/unsigned/" || echo "(no AAB on the build machine; run bundleRelease for Play)"
 
 printf "Keystore password for %s: " "$KS"; stty -echo 2>/dev/null || true; read -r ARK_KS_PASS; stty echo 2>/dev/null || true; echo
 export ARK_KS_PASS

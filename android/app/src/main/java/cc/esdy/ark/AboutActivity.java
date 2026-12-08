@@ -53,7 +53,7 @@ public class AboutActivity extends ArkActivity {
 
     private void buildAbout() {
         add(ui.text("A free, offline library for India. Download the subjects you want once, then read them without internet.", 14, ui.ink, false), 0);
-        add(ui.text("Version " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")", 13, ui.muted, false), 14);
+        add(ui.text("Version " + BuildConfig.VERSION_NAME + " (" + installedVersionCode() + ")", 13, ui.muted, false), 14);
 
         add(ui.text("Signed by", 14, ui.ink, true), 24);
         TextView cert = ui.text(certificateSha256(), 12, ui.muted, false);
@@ -98,6 +98,17 @@ public class AboutActivity extends ArkActivity {
     private String readAsset(String name) {
         try (InputStream in = getAssets().open(name)) { return new String(LibraryEngine.readAll(in), StandardCharsets.UTF_8); }
         catch (Exception e) { return "(" + name + " could not be read)"; }
+    }
+
+    /** Version code of this installed APK (reflects ABI-specific splits such as 2132/2133). */
+    @SuppressWarnings("deprecation")
+    private long installedVersionCode() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (Exception e) {
+            return BuildConfig.VERSION_CODE;
+        }
     }
 
     /** SHA-256 of this installed app's signing certificate, read from Android (not hard-coded). */
