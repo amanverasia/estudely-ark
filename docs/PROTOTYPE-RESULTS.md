@@ -358,3 +358,12 @@ Two AVDs on a second machine (Android 16 x86_64): `ark-test` as the sharing phon
 - **Message fix:** "Nothing to import" used to say every subject was already saved; an empty sheet actually means no subject is complete on the source, and it now says that (for both a drive and another phone).
 - **Result:** connect → manifest verified → sheet shows "Computing · 111 MB · new" → Import → "1 subject imported." Receiver's 14 files all match the manifest SHA-256, no `.part` leftovers, bookshelf shows "1 subject ready · saved and checked", ArchWiki opens and renders.
 - JVM tests: 97/97 (new: one list request answers sizes; HEAD 404 has no body). Lint: 0 errors.
+
+## 2.2.1 import and offline-sharing fixes (8 Dec 2026)
+
+Dry-running the Play foreground-service demo on `ark-test` (a second machine, Android 16 x86_64) turned up two bugs in v2.2; both are fixed and verified on `cc.esdy.ark.debug` (2.2.1, versionCodes `2210`–`2213`) starting from a clean `pm clear` state with no prior internet download:
+
+- **Wrapper-folder SAF import (`MainActivity` + `ImportService` + `SafPackSource`):** selecting a parent/wrapper folder (`Download/ArkDrive`) that holds `Estudely-Ark-v1.0-2026-11/` previously failed on `Import` (`MANIFEST.tsv is not on the drive`) because `startImport()` passed the parent `importTree` instead of the resolved child root. Now passes `EXTRA_ROOT` and displays the resolved folder name (`Import from Estudely-Ark-v1.0-2026-11`), completing the 111 MB Computing import (`1 subject imported.`, bookshelf shows `1 subject ready · 111 MB saved`).
+- **Import-only sharing and re-check (`PackImport`):** `PackImport.copy()` now writes verified `MANIFEST.tsv` and `MANIFEST.tsv.sig` atomically into `packDir` after copying each subject's files (not on failed or cancelled imports). On the import-only emulator state, **Share with another phone** starts `PackServerService` with a 6-character code, `Address: http://10.0.2.15:8080`, and live `Sharing at http://10.0.2.15:8080` notification, and **Check my library again** returns `Everything checks out` (`1 subject checked against the signed file list. All good.`).
+- **Notification prompt (`MainActivity`):** shared `requestNotifications()` helper prompts on Android 13+ before starting `ImportService` or `PackServerService`.
+- **Checks:** JVM tests 100/100 (new: `SafPackSourceTest`, manifest persistence + failure/cancel + `PackServer` onward-sharing in `PackImportCopyTest`); `lintDebug` and `lintRelease` 0 errors.

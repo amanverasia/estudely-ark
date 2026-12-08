@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +16,9 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -63,6 +66,9 @@ public class PackImportCopyTest {
         assertEquals(List.of(GENERAL + ":NEW", FOOD + ":NEW"), progress.subjects);
         assertArrayEquals(one, Files.readAllBytes(pack.resolve(GENERAL + "/one.zim")));
         assertArrayEquals(two, Files.readAllBytes(pack.resolve(FOOD + "/two.zim")));
+        assertArrayEquals(m.bytes, Files.readAllBytes(pack.resolve("MANIFEST.tsv")));
+        assertArrayEquals(m.signature.getBytes(StandardCharsets.US_ASCII),
+                Files.readAllBytes(pack.resolve("MANIFEST.tsv.sig")));
         assertNoPartFiles();
     }
 
@@ -177,6 +183,70 @@ public class PackImportCopyTest {
         assertEquals(1, ok.imported);
         assertArrayEquals(good, Files.readAllBytes(pack.resolve(GENERAL + "/one.zim")));
         assertNoPartFiles();
+    }
+
+    @Test public void failedOrCancelledImportDoesNotWriteManifestFiles() throws Exception {
+        byte[] actual = "hello".getBytes(StandardCharsets.UTF_8);
+        byte[] expected = "HELLO".getBytes(StandardCharsets.UTF_8);
+        writeSource(GENERAL + "/one.zim", actual);
+        PackImport.Summary failed = copy(manifest(line(GENERAL + "/one.zim", expected)),
+                new FileSource(source), new RecordingProgress(), new RecordingSink());
+        assertEquals(1, failed.failed);
+        assertEquals(0, failed.imported);
+        assertFalse(Files.exists(pack.resolve("MANIFEST.tsv")));
+        assertFalse(Files.exists(pack.resolve("MANIFEST.tsv.sig")));
+        assertNoPartFiles();
+
+        byte[] large = new byte[(1 << 20) + 100];
+        for (int i = 0; i < large.length; i++) large[i] = (byte) (i * 19);
+        writeSource(GENERAL + "/one.zim", large);
+        RecordingProgress progress = new RecordingProgress();
+        progress.cancelAfterFileCalls = 1;
+        PackImport.Summary cancelled = copy(manifest(line(GENERAL + "/one.zim", large)),
+                new FileSource(source), progress, new RecordingSink());
+        assertTrue(cancelled.cancelled);
+        assertFalse(Files.exists(pack.resolve("MANIFEST.tsv")));
+        assertFalse(Files.exists(pack.resolve("MANIFEST.tsv.sig")));
+        assertNoPartFiles();
+    }
+
+    @Test public void importedPackCanBeServedImmediatelyByPackServer() throws Exception {
+        byte[] one = "general knowledge via usb then wifi".getBytes(StandardCharsets.UTF_8);
+        writeSource(GENERAL + "/one.zim", one);
+        PackImport.Manifest m = manifest(line(GENERAL + "/one.zim", one));
+        PackImport.Summary first = copy(m, new FileSource(source), new RecordingProgress(), new RecordingSink());
+        assertEquals(1, first.imported);
+
+        Map<String, File> sharedFiles = new LinkedHashMap<>();
+        sharedFiles.put(GENERAL + "/one.zim", pack.resolve(GENERAL + "/one.zim").toFile());
+        PackServer server = new PackServer(0, sharedFiles,
+                Files.readAllBytes(pack.resolve("MANIFEST.tsv")),
+                Files.readAllBytes(pack.resolve("MANIFEST.tsv.sig")), "PAIR42");
+        try {
+            HttpPackSource http = new HttpPackSource("http://127.0.0.1:" + server.port() + "/s/" + server.token() + "/");
+            byte[] remoteManifest;
+            try (InputStream in = http.open("MANIFEST.tsv")) {
+                remoteManifest = LibraryEngine.readAll(in);
+            }
+            String remoteSig;
+            try (InputStream in = http.open("MANIFEST.tsv.sig")) {
+                remoteSig = new String(LibraryEngine.readAll(in), StandardCharsets.US_ASCII);
+            }
+            Path phoneC = Files.createDirectories(root.resolve("phone-c"));
+            PackImport.Manifest mC = PackImport.parse(remoteManifest, remoteSig);
+            List<PackImport.SubjectPlan> plansC = PackImport.plan(mC, catalog, phoneC.toFile(), http, Set.of());
+            PackImport.Summary second = PackImport.copy(mC, plansC, http, phoneC.toFile(),
+                    new RecordingProgress(), new RecordingSink());
+
+            assertEquals(1, second.imported);
+            assertEquals(0, second.failed);
+            assertArrayEquals(one, Files.readAllBytes(phoneC.resolve(GENERAL + "/one.zim")));
+            assertArrayEquals(m.bytes, Files.readAllBytes(phoneC.resolve("MANIFEST.tsv")));
+            assertArrayEquals(m.signature.getBytes(StandardCharsets.US_ASCII),
+                    Files.readAllBytes(phoneC.resolve("MANIFEST.tsv.sig")));
+        } finally {
+            server.close();
+        }
     }
 
     private PackImport.Summary copy(PackImport.Manifest m, PackImport.Source src,

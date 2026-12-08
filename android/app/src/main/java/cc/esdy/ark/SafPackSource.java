@@ -75,17 +75,28 @@ final class SafPackSource implements PackImport.Source {
         }
     }
 
-    /** A short, user-facing name for a picked tree (its last display segment). */
-    static String displayName(Context context, Uri tree) {
+    /** A short, user-facing name for a picked tree or child pack root (its last display segment). */
+    static String displayName(Context context, Uri uri) {
         try {
-            String id = DocumentsContract.getTreeDocumentId(tree);
-            int colon = id.indexOf(':');
-            String path = colon >= 0 ? id.substring(colon + 1) : id;
-            if (path.contains("/")) path = path.substring(path.lastIndexOf('/') + 1);
-            return path.isEmpty() ? id : path;
+            String id;
+            try {
+                id = DocumentsContract.getDocumentId(uri);
+            } catch (IllegalArgumentException root) {
+                id = DocumentsContract.getTreeDocumentId(uri);
+            }
+            return lastPathSegment(id);
         } catch (RuntimeException e) {
-            return String.valueOf(tree);
+            return String.valueOf(uri);
         }
+    }
+
+    static String lastPathSegment(String id) {
+        if (id == null) return "";
+        int colon = id.indexOf(':');
+        String path = colon >= 0 ? id.substring(colon + 1) : id;
+        while (path.endsWith("/") && path.length() > 1) path = path.substring(0, path.length() - 1);
+        if (path.contains("/")) path = path.substring(path.lastIndexOf('/') + 1);
+        return path.isEmpty() || "/".equals(path) ? id : path;
     }
 
     @Override public InputStream open(String rel) throws IOException {

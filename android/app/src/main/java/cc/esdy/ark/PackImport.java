@@ -294,6 +294,7 @@ final class PackImport {
                     copyFile(src, packDir, e, plan.module.id, progress);
                     summary.bytes += e.bytes;
                 }
+                writeManifestFiles(m, packDir);
                 sink.markImported(java.util.Collections.singleton(plan.module.id));
                 summary.imported++;
             } catch (HashMismatchException e) {
@@ -367,6 +368,35 @@ final class PackImport {
             Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
         LibraryMover.syncDirectory(parent);
+    }
+
+    /** Persists the verified manifest and signature into {@code packDir} so sharing and re-checks work offline. */
+    private static void writeManifestFiles(Manifest m, File packDir) throws IOException {
+        writeAtomic(packDir, "MANIFEST.tsv", m.bytes);
+        writeAtomic(packDir, "MANIFEST.tsv.sig", m.signature.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static void writeAtomic(File packDir, String name, byte[] content) throws IOException {
+        if (!packDir.isDirectory() && !packDir.mkdirs()) throw new IOException("Could not create " + packDir.getName());
+        File target = new File(packDir, name);
+        checkContained(packDir, target);
+        if (target.isFile() && target.length() == content.length
+                && java.util.Arrays.equals(Files.readAllBytes(target.toPath()), content)) return;
+        File part = new File(packDir, name + ".part");
+        try (FileOutputStream out = new FileOutputStream(part)) {
+            out.write(content);
+            out.getFD().sync();
+        } catch (IOException | RuntimeException ex) {
+            if (!part.delete()) part.deleteOnExit();
+            throw ex;
+        }
+        try {
+            Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.deleteIfExists(target.toPath());
+            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        LibraryMover.syncDirectory(packDir);
     }
 
     /** Defence in depth: the final path must stay under the pack folder and have no symlinked parent. */

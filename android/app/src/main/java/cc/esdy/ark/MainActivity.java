@@ -832,8 +832,7 @@ public class MainActivity extends ArkActivity {
                 .setMessage("Ark will copy the whole library, read back and check every copied file, then switch location and remove the old copy. Keep the storage connected until this finishes. You can cancel during the copy.")
                 .setNegativeButton("Not now", null).setPositiveButton("Move library", (dialog, which) -> {
                     try {
-                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+                        requestNotifications();
                         LibraryMoveService.start(this, target.root);
                         showMoveProgress();
                     } catch (RuntimeException e) {
@@ -917,12 +916,16 @@ public class MainActivity extends ArkActivity {
         });
     }
 
+    private void requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+    }
+
     private void resumeDownloads() {
         if (engine.selected().isEmpty()) { openSubjects(); return; }
         if (engine.isMoving() || LibraryMoveService.isRunning()) { toast("Wait for the library move to finish."); return; }
         if (!engine.storageAvailable()) { toast(storageBlockMessage()); return; }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+        requestNotifications();
         startForegroundService(new Intent(this, DownloadService.class).setAction(DownloadService.ACTION_RESUME));
     }
 
@@ -981,6 +984,8 @@ public class MainActivity extends ArkActivity {
     private static final int REQUEST_IMPORT_TREE = 41;
     /** The picked drive folder; its grant is released if the import never starts. */
     private Uri importTree;
+    /** The verified pack folder inside {@link #importTree} (may equal it or be a direct child). */
+    private Uri importRoot;
     /** When copying from another phone: its session URL; null for a USB/SD import. */
     private String importHttpBase;
     /** Plans from the verified drive, by subject id, for the space check when importing. */
@@ -1009,6 +1014,7 @@ public class MainActivity extends ArkActivity {
             // Some providers hand out a one-time grant only; reading still works while the process lives.
         }
         importTree = tree;
+        importRoot = null;
         if (sheetDialog != null) sheetDialog.dismiss();
         if (!SafPackSource.isLocal(tree)) toast("This folder is on a cloud provider, so files will be read over the network.");
         background.execute(() -> {
@@ -1068,6 +1074,7 @@ public class MainActivity extends ArkActivity {
                             .setPositiveButton("OK", null).show();
                     return;
                 }
+                importRoot = root;
                 showImportSheet(m, p);
             });
         });
@@ -1140,10 +1147,14 @@ public class MainActivity extends ArkActivity {
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Import from " + (importHttpBase != null
                         ? importHttpBase.replaceFirst("^https?://([^/]+)/.*$", "$1")
-                        : SafPackSource.displayName(this, importTree)))
+                        : SafPackSource.displayName(this, importRoot != null ? importRoot : importTree)))
                 .setView(container)
                 .setPositiveButton("Import", null)
                 .setNegativeButton("Cancel", (d, w) -> {
+                    releaseImportTree();
+                    importHttpBase = null;
+                })
+                .setOnCancelListener(d -> {
                     releaseImportTree();
                     importHttpBase = null;
                 })
@@ -1176,19 +1187,24 @@ public class MainActivity extends ArkActivity {
             return;
         }
         if (importHttpBase != null) {
+            requestNotifications();
             ImportService.startHttp(this, importHttpBase, new ArrayList<>(ids));
             importHttpBase = null;
             requestSnapshot();
             return;
         }
         if (importTree == null) return;
+        requestNotifications();
+        Uri root = importRoot != null ? importRoot : importTree;
         ImportService.saveTree(this, importTree);
-        ImportService.start(this, importTree, new ArrayList<>(ids));
+        ImportService.start(this, importTree, root, new ArrayList<>(ids));
         importTree = null; // the service releases the grant when it ends
+        importRoot = null;
         requestSnapshot();
     }
 
     private void releaseImportTree() {
+        importRoot = null;
         if (importTree == null) return;
         ImportService.releaseOrphan(this, importTree);
         importTree = null;
@@ -1238,6 +1254,7 @@ public class MainActivity extends ArkActivity {
                     for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) ids.add(ready.get(i).id);
                     if (ids.isEmpty()) { toast("Choose at least one subject."); return; }
                     presentation.edit().putStringSet(SHARE_DRAFT, new HashSet<>(ids)).apply();
+                    requestNotifications();
                     PackServerService.start(this, new ArrayList<>(ids), PackServer.newCode());
                     ui.postDelayed(this::showSharingStatus, 800);
                 })

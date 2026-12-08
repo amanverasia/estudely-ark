@@ -1,0 +1,1 @@
+Search every saved subject at once, pick up where you left off with Continue reading, and copy subjects from a USB drive, SD card or another phone on the same Wi-Fi. Fixes USB/SD import when picking a drive root folder, and lets imported subjects be shared onward or re-checked offline. Updating keeps downloaded subjects.

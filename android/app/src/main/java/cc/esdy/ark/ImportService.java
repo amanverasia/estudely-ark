@@ -25,6 +25,7 @@ public class ImportService extends Service {
     static final String ACTION_START = "cc.esdy.ark.IMPORT_PACK";
     static final String ACTION_CANCEL = "cc.esdy.ark.CANCEL_IMPORT";
     static final String EXTRA_TREE = "tree";
+    static final String EXTRA_ROOT = "root";
     static final String EXTRA_IDS = "ids";
     static final String EXTRA_HTTP = "http";
     private static final int NOTIFICATION_ID = 3;
@@ -59,8 +60,13 @@ public class ImportService extends Service {
     }
 
     public static void start(Context c, Uri tree, ArrayList<String> ids) {
+        start(c, tree, tree, ids);
+    }
+
+    public static void start(Context c, Uri tree, Uri root, ArrayList<String> ids) {
         Intent i = new Intent(c, ImportService.class).setAction(ACTION_START)
                 .setData(tree)
+                .putExtra(EXTRA_ROOT, (root != null ? root : tree).toString())
                 .putStringArrayListExtra(EXTRA_IDS, ids);
         c.startForegroundService(i);
     }
@@ -110,6 +116,8 @@ public class ImportService extends Service {
         else startForeground(NOTIFICATION_ID, note("Preparing import", -1));
         if (running || intent == null) return START_NOT_STICKY;
         Uri tree = intent.getData();
+        String rootExtra = intent.getStringExtra(EXTRA_ROOT);
+        Uri root = rootExtra != null ? Uri.parse(rootExtra) : tree;
         String http = intent.getStringExtra(EXTRA_HTTP);
         ArrayList<String> ids = intent.getStringArrayListExtra(EXTRA_IDS);
         if ((tree == null && http == null) || ids == null) {
@@ -120,8 +128,8 @@ public class ImportService extends Service {
         cancelRequested = false;
         progressText = "Preparing import…";
         progressPercent = -1;
-        final Uri sourceTree = tree;
-        worker = new Thread(() -> run(sourceTree, http, ids), "ark-import");
+        final Uri sourceTree = tree, sourceRoot = root;
+        worker = new Thread(() -> run(sourceTree, sourceRoot, http, ids), "ark-import");
         worker.start();
         return START_NOT_STICKY;
     }
@@ -131,11 +139,12 @@ public class ImportService extends Service {
         cancelRequested = true;
     }
 
-    private void run(Uri tree, String http, ArrayList<String> ids) {
+    private void run(Uri tree, Uri root, String http, ArrayList<String> ids) {
         PackImport.Summary summary = null;
         LibraryEngine engine = LibraryEngine.get(this);
         try {
-            PackImport.Source source = http != null ? new HttpPackSource(http) : new SafPackSource(this, tree);
+            PackImport.Source source = http != null ? new HttpPackSource(http)
+                    : new SafPackSource(this, root != null ? root : tree);
             PackImport.Manifest manifest = PackImport.readAndVerify(source, SshSig.releaseKey());
             PackImport.checkCompatible(manifest, engine.torrentIndex());
             java.util.List<PackImport.SubjectPlan> plans = PackImport.plan(manifest, engine.catalog,
