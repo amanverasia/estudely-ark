@@ -8,9 +8,11 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -18,9 +20,14 @@ import android.os.Looper;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -38,7 +45,8 @@ public class PackServerService extends Service {
     private static final long IDLE_LIMIT = 10 * 60 * 1000L;
 
     private static volatile boolean running;
-    private static volatile String address = "", code = "";
+    private static volatile String code = "";
+    private static volatile int port = -1;
 
     private PackServer server;
     private NsdDiscovery nsd;
@@ -58,9 +66,19 @@ public class PackServerService extends Service {
         return running;
     }
 
-    /** The address shown on the sharing phone, like {@code http://192.168.1.5:8080}, or empty. */
-    public static String address() {
-        return address;
+    /**
+     * Addresses another phone can use to reach this one, best first, like {@code http://192.168.1.5:8080},
+     * each with what it is (Wi-Fi, this phone's hotspot...). Read live, so a change of Wi-Fi shows up.
+     * Empty when not sharing or when no Wi-Fi, hotspot or other local network is up.
+     */
+    public static List<LocalAddress.Candidate> addresses(Context c) {
+        int p = port;
+        if (!running || p < 0) return new ArrayList<>();
+        return LocalAddress.choose(candidates(c));
+    }
+
+    static String url(LocalAddress.Candidate a) {
+        return "http://" + a.address + ":" + port;
     }
 
     public static String code() {
@@ -76,19 +94,40 @@ public class PackServerService extends Service {
         c.startService(new Intent(c, PackServerService.class).setAction(ACTION_STOP));
     }
 
-    /** The phone's IPv4 address on the first non-loopback network, or empty. */
-    static String localAddress(Context c) {
-        android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
-        if (cm == null) return "";
-        for (Network n : cm.getAllNetworks()) {
-            LinkProperties lp = cm.getLinkProperties(n);
-            if (lp == null) continue;
-            for (LinkAddress la : lp.getLinkAddresses()) {
-                if (la.getAddress() instanceof java.net.Inet4Address && !la.getAddress().isLoopbackAddress())
-                    return la.getAddress().getHostAddress();
+    /** Every IPv4 address on this phone, tagged with its link type; {@link LocalAddress#choose} filters them. */
+    static List<LocalAddress.Candidate> candidates(Context c) {
+        List<LocalAddress.Candidate> out = new ArrayList<>();
+        Set<String> known = new HashSet<>();
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        if (cm != null) {
+            for (Network n : cm.getAllNetworks()) {
+                LinkProperties lp = cm.getLinkProperties(n);
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (lp == null || nc == null) continue;
+                LocalAddress.Kind kind = nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? LocalAddress.Kind.VPN
+                        : nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? LocalAddress.Kind.WIFI
+                        : nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? LocalAddress.Kind.ETHERNET
+                        : nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? LocalAddress.Kind.CELLULAR
+                        : LocalAddress.Kind.OTHER;
+                if (lp.getInterfaceName() != null) known.add(lp.getInterfaceName());
+                for (LinkAddress la : lp.getLinkAddresses())
+                    if (la.getAddress() instanceof Inet4Address)
+                        out.add(new LocalAddress.Candidate(lp.getInterfaceName(), la.getAddress().getHostAddress(), kind));
             }
         }
-        return "";
+        // The phone's own hotspot and tethering interfaces are not ConnectivityManager networks.
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (known.contains(ni.getName()) || !ni.isUp() || ni.isLoopback()) continue;
+                LocalAddress.Kind kind = LocalAddress.interfaceKind(ni.getName());
+                if (kind == null) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses()))
+                    if (a instanceof Inet4Address) out.add(new LocalAddress.Candidate(ni.getName(), a.getHostAddress(), kind));
+            }
+        } catch (Exception e) {
+            android.util.Log.w("EstudelyArk", "share: could not list network interfaces", e);
+        }
+        return out;
     }
 
     @Override public IBinder onBind(Intent i) {
@@ -134,15 +173,17 @@ public class PackServerService extends Service {
             byte[] signature = read(new File(engine.packDir(), "MANIFEST.tsv.sig"));
             server = new PackServer(8080, files, manifest, signature, givenCode);
             code = givenCode;
-            address = "http://" + localAddress(this) + ":" + server.port();
+            port = server.port();
             nsd = new NsdDiscovery(this);
             nsd.register("Estudely Ark (" + Build.MODEL + ")", server.port());
             running = true;
-            getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, note("Sharing at " + address));
+            List<LocalAddress.Candidate> found = addresses(this);
+            getSystemService(NotificationManager.class).notify(NOTIFICATION_ID,
+                    note(found.isEmpty() ? "Sharing. Connect to Wi-Fi or turn on the hotspot" : "Sharing at " + url(found.get(0))));
             handler.postDelayed(idleCheck, 30_000);
         } catch (Exception e) {
             android.util.Log.w("EstudelyArk", "share: could not start", e);
-            address = "";
+            port = -1;
             stopSelf();
         }
         return START_NOT_STICKY;
@@ -173,7 +214,7 @@ public class PackServerService extends Service {
 
     @Override public void onDestroy() {
         running = false;
-        address = "";
+        port = -1;
         code = "";
         handler.removeCallbacksAndMessages(null);
         if (nsd != null) {

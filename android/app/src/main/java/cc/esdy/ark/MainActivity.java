@@ -1380,11 +1380,20 @@ public class MainActivity extends ArkActivity {
                     dialog.setMessage("Sharing stopped. Check that Wi-Fi is on and a subject is saved.");
                     return;
                 }
-                String address = PackServerService.address();
+                List<LocalAddress.Candidate> found = PackServerService.addresses(MainActivity.this);
+                StringBuilder where = new StringBuilder();
+                if (found.isEmpty()) where.append("No Wi-Fi found. Connect both phones to the same Wi-Fi, or turn on this phone's hotspot and join it from the other phone.");
+                else {
+                    where.append("Address: ").append(PackServerService.url(found.get(0)).substring(7)).append(" (").append(found.get(0).kind.label).append(")");
+                    for (int i = 1; i < found.size(); i++)
+                        where.append("\nor ").append(PackServerService.url(found.get(i)).substring(7)).append(" (").append(found.get(i).kind.label).append(")");
+                }
                 dialog.setMessage("On the other phone choose Copy from another phone, then enter this code:\n\n"
-                        + PackServerService.code() + "\n\nAddress: " + (address.isEmpty() ? "finding…" : address)
+                        + PackServerService.code() + "\n\n" + where
                         + "\n\nAnyone on this Wi-Fi with the code can copy the shared subjects.");
-                if (attempts[0]++ < 8) ui.postDelayed(this, 500);
+                // Keep the addresses live while the sheet is open: Wi-Fi or the hotspot may come up after sharing starts.
+                attempts[0]++;
+                ui.postDelayed(this, attempts[0] < 8 ? 500 : 3000);
             }
         };
         update.run();

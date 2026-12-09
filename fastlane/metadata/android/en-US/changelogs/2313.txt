@@ -1,0 +1,1 @@
+Fixes phone-to-phone sharing on Wi-Fi: the sharing phone now shows its Wi-Fi or hotspot address instead of its mobile-data or VPN address, lists every usable address, and says what to do when there is no Wi-Fi. Updating keeps downloaded subjects.
