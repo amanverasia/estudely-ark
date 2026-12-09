@@ -75,6 +75,7 @@ public class MainActivity extends ArkActivity {
         final Set<String> selected = new HashSet<>();
         final Map<String, LibraryEngine.State> states = new LinkedHashMap<>();
         final Map<String, Long> done = new HashMap<>();
+        LibraryEngine.Metrics metrics = new LibraryEngine.Metrics();
         long free, uploaded;
         boolean running, paused, limited, wifi, mobile, sharing, storageAvailable, moving, recovering, moveRecoveryPending;
         String checking, message, storageName, recoveryMessage;
@@ -183,6 +184,7 @@ public class MainActivity extends ArkActivity {
         s.storageName = engine.storageName(); s.recoveryMessage = engine.recoveryMessage();
         s.free = s.storageAvailable ? engine.allocatableBytes() : 0;
         s.checking = engine.checkingModule(); s.message = engine.latestMessage();
+        s.metrics = engine.metrics();
         if (s.checking == null && s.states.containsValue(LibraryEngine.State.CHECKING)) s.checking = "torrent";
         return s;
     }
@@ -509,14 +511,22 @@ public class MainActivity extends ArkActivity {
             TextView hint = style.text(snapshot.mobile ? "Mobile data allowed" : "Wi-Fi only", 11, style.muted, false);
             controls.addView(hint, new LinearLayout.LayoutParams(0, -2, 1));
             boolean pausing = snapshot.running && !snapshot.paused;
-            TextView action = style.button(pausing ? "Pause" : (snapshot.paused || snapshot.limited || totalDone() > 0 ? "Resume" : "Start download"), false, v -> {
+            boolean several = snapshot.incomplete.size() > 1;
+            boolean anyPaused = snapshot.states.containsValue(LibraryEngine.State.PAUSED);
+            // Subjects paused one by one stay paused unless nothing else is left to download.
+            boolean onlyPaused = anyPaused && counted().isEmpty();
+            String label = pausing ? (several ? "Pause all" : "Pause")
+                    : onlyPaused ? (several ? "Resume all" : "Resume")
+                    : snapshot.paused || snapshot.limited || anyPaused || totalDone() > 0 ? "Resume" : "Start download";
+            TextView action = style.button(label, false, v -> {
                 if (DownloadService.isRunning() && !engine.pausedByUser()) DownloadService.pause(this);
-                else resumeDownloads();
+                else { if (engine.waiting().isEmpty()) engine.clearPausedModules(); resumeDownloads(); }
                 requestSnapshot();
             });
             action.setBackground(style.bg(style.soft, 10)); controls.addView(action);
             add(card, controls, 17); add(body, card, 22);
             bindings.add(s -> { dial.setProgress(s.checking != null ? -1 : percent()); amount.setText(gb(totalDone()) + " of " + gb(totalWanted())); state.setText(downloadStatus()); });
+            if (snapshot.running) add(body, transferPanel(), 12);
             section("In this download", "Add subjects", this::openSubjects);
             LinearLayout tasks = panel(); int n = 0;
             for (ModuleCatalog.Module m : snapshot.incomplete) {
@@ -550,12 +560,94 @@ public class MainActivity extends ArkActivity {
     }
 
     private View downloadRow(ModuleCatalog.Module m) {
-        LinearLayout column = style.column(); column.setPadding(dp(13), dp(12), dp(13), dp(12));
-        LinearLayout row = simpleRow(style.iconName(m), style.shortTitle(m), gb(m.bytes)); row.setPadding(0, 0, 0, dp(9));
-        TextView status = style.text("", 11, style.blue, true); row.addView(status); column.addView(row);
-        ProgressBar progress = progressBar(); column.addView(progress);
+        LinearLayout column = style.column(); column.setPadding(dp(13), dp(4), dp(2), dp(12));
+        LinearLayout row = simpleRow(style.iconName(m), style.shortTitle(m), gb(m.bytes)); row.setPadding(0, 0, 0, dp(5));
+        TextView status = style.text("", 11, style.blue, true); row.addView(status);
+        boolean paused = snapshot.states.get(m.id) == LibraryEngine.State.PAUSED;
+        boolean checking = snapshot.states.get(m.id) == LibraryEngine.State.CHECKING;
+        if (!checking && snapshot.storageAvailable && !snapshot.moving) {
+            row.addView(style.iconButton(paused ? "play" : "pause",
+                    (paused ? "Resume " : "Pause ") + m.title, v -> toggleSubject(m, !paused)));
+        } else {
+            row.addView(style.space(11));
+        }
+        column.addView(row);
+        ProgressBar progress = progressBar();
+        LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(-1, -2); bar.rightMargin = dp(11);
+        column.addView(progress, bar);
         bindings.add(s -> { status.setText(moduleStatus(m)); progress.setProgress(modulePercent(m)); });
         return column;
+    }
+
+    /** Pauses or resumes one subject; the others carry on as they were. */
+    private void toggleSubject(ModuleCatalog.Module m, boolean pause) {
+        if (pause) {
+            engine.setModulePaused(m.id, true);
+            // Nothing left to fetch: stop the service the same way the Pause button does.
+            if (DownloadService.isRunning() && engine.waiting().isEmpty()) DownloadService.pause(this);
+        } else {
+            boolean running = DownloadService.isRunning() && !engine.pausedByUser();
+            if (engine.pausedByUser()) engine.resumeOnly(m.id); else engine.setModulePaused(m.id, false);
+            if (!running) resumeDownloads();
+        }
+        requestSnapshot();
+    }
+
+    /** Live transfer numbers: speeds, peers, time left, and where the data is coming from. */
+    private View transferPanel() {
+        LinearLayout card = panel(); card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.addView(style.text("Connection", 13, style.ink, true));
+        LinearLayout grid1 = style.row(), grid2 = style.row();
+        TextView down = statTile(grid1, "Download"), up = statTile(grid1, "Upload");
+        TextView peers = statTile(grid2, "Peers"), eta = statTile(grid2, "Time left");
+        add(card, grid1, 10); add(card, grid2, 8);
+        TextView detail = style.text("", 11, style.muted, false); add(card, detail, 11);
+        TextView source = style.text("", 11, style.blue, true); add(card, source, 6);
+        bindings.add(s -> {
+            LibraryEngine.Metrics x = s.metrics;
+            boolean web = x.webFile != null;
+            long rate = web ? x.webRate : x.downRate;
+            down.setText(x.torrent || web ? DownloadService.speed(rate) : "–");
+            up.setText(x.torrent ? DownloadService.speed(x.upRate) : "–");
+            peers.setText(x.torrent ? x.peers + (x.seeds > 0 ? " · " + x.seeds + " full" : "") : "–");
+            eta.setText(timeLeft(rate));
+            if (x.torrent) {
+                detail.setText(x.peers + " connected (" + x.connections + " " + plural(x.connections, "link") + ") · "
+                        + x.knownPeers + " found · " + x.seeds + " with the full library\n"
+                        + "DHT network: " + x.dhtNodes + " " + plural((int) Math.min(x.dhtNodes, 2), "node")
+                        + " · this session " + gb(x.sessionDown) + " received, " + gb(x.sessionUp) + " shared");
+            } else {
+                detail.setText(web ? "Peers are paused while files come from the backup copy." : "Not connected yet.");
+            }
+            source.setText(web ? "From the Internet Archive · " + x.webFile : x.torrent && x.peers > 0 ? "From other copies of the library" : x.torrent ? "Looking for other copies of the library" : "");
+            source.setVisibility(source.getText().length() == 0 ? View.GONE : View.VISIBLE);
+        });
+        return card;
+    }
+
+    private TextView statTile(LinearLayout row, String label) {
+        LinearLayout tile = style.column(); tile.setPadding(dp(11), dp(9), dp(11), dp(10));
+        tile.setBackground(style.bg(style.soft, 11));
+        tile.addView(style.text(label, 11, style.muted, false));
+        TextView value = style.text("–", 15, style.ink, true); add(tile, value, 3);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        if (row.getChildCount() > 0) p.leftMargin = dp(8);
+        row.addView(tile, p);
+        return value;
+    }
+
+    /** Remaining bytes of the subjects still downloading, at the current speed. */
+    private String timeLeft(long rate) {
+        long left = 0;
+        for (ModuleCatalog.Module m : snapshot.incomplete)
+            if (snapshot.states.get(m.id) != LibraryEngine.State.PAUSED) left += m.bytes - snapshot.bytes(m);
+        if (left <= 0) return "–";
+        if (rate < 1024) return "Waiting";
+        long sec = left / rate;
+        if (sec < 60) return "< 1 min";
+        if (sec < 3600) return (sec / 60) + " min";
+        if (sec < 48 * 3600) return (sec / 3600) + " h " + (sec % 3600 / 60) + " min";
+        return (sec / 86400) + " days";
     }
 
     private LinearLayout simpleRow(String icon, String title, String detail) {
@@ -929,9 +1021,17 @@ public class MainActivity extends ArkActivity {
         startForegroundService(new Intent(this, DownloadService.class).setAction(DownloadService.ACTION_RESUME));
     }
 
-    private String downloadTitle() { return snapshot.incomplete.size() == 1 ? style.shortTitle(snapshot.incomplete.get(0)) : snapshot.incomplete.size() + " subjects"; }
-    private long totalWanted() { long n = 0; for (ModuleCatalog.Module m : snapshot.incomplete) n += m.bytes; return n; }
-    private long totalDone() { long n = 0; for (ModuleCatalog.Module m : snapshot.incomplete) n += snapshot.bytes(m); return n; }
+    private String downloadTitle() { List<ModuleCatalog.Module> h = headline(); return h.size() == 1 ? style.shortTitle(h.get(0)) : h.size() + " subjects"; }
+    /** Incomplete subjects that are not paused. */
+    private List<ModuleCatalog.Module> counted() {
+        List<ModuleCatalog.Module> out = new ArrayList<>();
+        for (ModuleCatalog.Module m : snapshot.incomplete) if (snapshot.states.get(m.id) != LibraryEngine.State.PAUSED) out.add(m);
+        return out;
+    }
+    /** What the headline shows: the subjects still downloading, or all incomplete ones when every one is paused. */
+    private List<ModuleCatalog.Module> headline() { List<ModuleCatalog.Module> c = counted(); return c.isEmpty() ? snapshot.incomplete : c; }
+    private long totalWanted() { long n = 0; for (ModuleCatalog.Module m : headline()) n += m.bytes; return n; }
+    private long totalDone() { long n = 0; for (ModuleCatalog.Module m : headline()) n += snapshot.bytes(m); return n; }
     private int percent() { return (int) Math.max(0, Math.min(100, totalWanted() > 0 ? totalDone() * 100 / totalWanted() : 0)); }
     private int modulePercent(ModuleCatalog.Module m) { return (int) Math.min(100, m.bytes > 0 ? snapshot.bytes(m) * 100 / m.bytes : 0); }
     private String downloadStatus() {
@@ -951,6 +1051,7 @@ public class MainActivity extends ArkActivity {
         if (!snapshot.storageAvailable) return snapshot.storageName + " unavailable";
         LibraryEngine.State s = snapshot.states.get(m.id);
         if (s == LibraryEngine.State.CHECKING) return "Checking files";
+        if (s == LibraryEngine.State.PAUSED) return "Paused by you";
         if (s == LibraryEngine.State.FAILED) return "Check failed · try again";
         if (snapshot.paused) return "Paused";
         if (!snapshot.running) return snapshot.bytes(m) > 0 ? "Ready to resume" : "Not downloaded yet";

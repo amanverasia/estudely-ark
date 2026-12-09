@@ -13,4 +13,37 @@ final class LibrarySelection {
         merged.addAll(additions);
         return merged;
     }
+
+    /** Subjects the torrent should fetch or keep now: everything selected except the paused ones. */
+    static Set<String> active(Set<String> selected, Set<String> paused) {
+        Set<String> out = new HashSet<>(selected);
+        out.removeAll(paused);
+        return out;
+    }
+
+    /** Subjects still to download right now: selected, not yet checked, not paused. */
+    static Set<String> waiting(Set<String> selected, Set<String> verified, Set<String> paused) {
+        Set<String> out = active(selected, paused);
+        out.removeAll(verified);
+        return out;
+    }
+
+    /** Only an incomplete, selected subject can be paused; anything else drops out of the paused set. */
+    static Set<String> prunePaused(Set<String> paused, Set<String> selected, Set<String> verified) {
+        Set<String> out = new HashSet<>(paused);
+        out.retainAll(selected);
+        out.removeAll(verified);
+        return out;
+    }
+
+    /**
+     * Resuming one subject while every download is paused: that subject resumes, and every other
+     * incomplete subject is paused individually so it does not start along with it.
+     */
+    static Set<String> resumeOnly(String id, Set<String> selected, Set<String> verified) {
+        Set<String> out = new HashSet<>(selected);
+        out.removeAll(verified);
+        out.remove(id);
+        return out;
+    }
 }

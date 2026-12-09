@@ -55,7 +55,7 @@ public final class LibraryEngine {
         return instance;
     }
 
-    public enum State { NOT_SELECTED, QUEUED, DOWNLOADING, CHECKING, READY, FAILED }
+    public enum State { NOT_SELECTED, QUEUED, DOWNLOADING, PAUSED, CHECKING, READY, FAILED }
 
     public final ModuleCatalog catalog;
     public final TorrentInfo ti;
@@ -81,6 +81,11 @@ public final class LibraryEngine {
     private java.util.concurrent.CountDownLatch stopFinished;
     private boolean stopping;
     private volatile String resumeSelection = "";
+    /** Subjects whose files the running session wants (its file priorities). */
+    private Set<String> sessionIds = new HashSet<>();
+    /** Internet Archive fallback: live speed, bytes fetched and the file in progress (null when idle). */
+    private volatile long webRate, webBytes;
+    private volatile String webFile;
     public final List<TcpEndpoint> testPeers = new ArrayList<>();
 
     private LibraryEngine(Context c) {
@@ -149,8 +154,56 @@ public final class LibraryEngine {
     public synchronized void setSelected(Set<String> ids) {
         Set<String> v = verified();
         v.retainAll(ids);
-        prefs.edit().putStringSet("selected", new HashSet<>(ids)).putStringSet("verified", v).apply();
-        if (handle != null) handle.prioritizeFiles(priorities(ids));
+        prefs.edit().putStringSet("selected", new HashSet<>(ids)).putStringSet("verified", v)
+                .putStringSet("pausedModules", LibrarySelection.prunePaused(pausedModules(), ids, v)).apply();
+        reprioritize();
+    }
+
+    /** Incomplete subjects the user paused one by one. They stay selected but are not downloaded. */
+    public Set<String> pausedModules() { return new HashSet<>(prefs.getStringSet("pausedModules", new HashSet<>())); }
+    /** Selected subjects that are not paused: what the torrent fetches and keeps. */
+    public Set<String> active() { return LibrarySelection.active(selected(), pausedModules()); }
+    /** Selected subjects still to download: not checked yet and not paused. */
+    public Set<String> waiting() { return LibrarySelection.waiting(selected(), verified(), pausedModules()); }
+
+    /**
+     * Pauses or resumes one subject. A running session changes its file priorities on the spot. Pausing the last
+     * subject still downloading counts as pausing downloads, so sharing and the time-limit resume leave it alone.
+     */
+    public synchronized void setModulePaused(String id, boolean paused) {
+        if (catalog.find(id) == null) return;
+        Set<String> set = pausedModules();
+        if (paused) set.add(id); else set.remove(id);
+        prefs.edit().putStringSet("pausedModules", LibrarySelection.prunePaused(set, selected(), verified())).apply();
+        reprioritize();
+        ModuleCatalog.Module m = catalog.find(id);
+        if (paused && waiting().isEmpty()) setPausedByUser(true);
+        log(m.title + (paused ? " paused" : " resumed"));
+    }
+
+    /** Resumes one subject while all downloads are paused; the other incomplete subjects stay paused. */
+    public synchronized void resumeOnly(String id) {
+        if (catalog.find(id) == null) return;
+        prefs.edit().putStringSet("pausedModules", LibrarySelection.resumeOnly(id, selected(), verified())).apply();
+        reprioritize();
+        log(catalog.find(id).title + " resumed");
+    }
+
+    /** Resume all: clears every individual pause. */
+    public synchronized void clearPausedModules() {
+        prefs.edit().remove("pausedModules").apply();
+        reprioritize();
+    }
+
+    /** Subjects a new session should want: only checked ones while downloads are paused, else the active set. */
+    private Set<String> sessionSelection() {
+        return pausedByUser() && !DownloadService.isRunning() ? verified() : active();
+    }
+
+    private synchronized void reprioritize() {
+        if (handle == null) return;
+        sessionIds = sessionSelection();
+        handle.prioritizeFiles(priorities(sessionIds));
     }
 
     /** Adds new downloads without dropping subjects already saved or queued. */
@@ -197,6 +250,7 @@ public final class LibraryEngine {
             edit.remove("failed:" + id);
             edit.putLong("progress:" + id, m.bytes);
         }
+        edit.putStringSet("pausedModules", LibrarySelection.prunePaused(pausedModules(), selected, verified));
         if (!edit.putStringSet("selected", selected).putStringSet("verified", verified).commit())
             android.util.Log.w("EstudelyArk", "could not save imported subjects");
     }
@@ -238,7 +292,8 @@ public final class LibraryEngine {
     private void markVerified(String id, boolean ok) {
         Set<String> v = verified();
         if (ok) v.add(id); else v.remove(id);
-        prefs.edit().putStringSet("verified", v).apply();
+        prefs.edit().putStringSet("verified", v)
+                .putStringSet("pausedModules", LibrarySelection.prunePaused(pausedModules(), selected(), v)).apply();
     }
 
     /** Relative path inside the pack folder, or null for pad files. */
@@ -395,7 +450,8 @@ public final class LibraryEngine {
         sp.setPosixDiskIO();
         session.start(sp);
         // A sharing job must not restart an explicitly paused, incomplete download.
-        Set<String> ids = pausedByUser() && !DownloadService.isRunning() ? verified() : selected();
+        Set<String> ids = sessionSelection();
+        sessionIds = ids;
         // Resume data carries the file priorities it was saved with, and libtorrent applies them after our
         // prioritizeFiles call (seen on a Pixel: four new modules ignored, the old Food-only selection "100%").
         // So resume data saved for a different selection is dropped; the check from disk takes seconds.
@@ -512,6 +568,7 @@ public final class LibraryEngine {
         if (!selected().contains(m.id)) return State.NOT_SELECTED;
         if (verified().contains(m.id)) return State.READY;
         if (m.id.equals(checkingModule)) return State.CHECKING;
+        if (pausedModules().contains(m.id)) return State.PAUSED;
         TorrentStatus torrent = status();
         if (torrent != null && (torrent.state() == TorrentStatus.State.CHECKING_FILES
                 || torrent.state() == TorrentStatus.State.CHECKING_RESUME_DATA)) return State.CHECKING;
@@ -528,7 +585,7 @@ public final class LibraryEngine {
     public synchronized long[] wantedProgress() {
         long[] r = new long[2];
         if (handle == null) return r;
-        Set<String> ids = selected();
+        Set<String> ids = active();
         long[] prog = handle.fileProgress();
         FileStorage fs = ti.files();
         for (int i = 0; i < prog.length; i++) if (wanted(rel(i), ids)) { r[0] += prog[i]; r[1] += fs.fileSize(i); }
@@ -537,7 +594,7 @@ public final class LibraryEngine {
 
     public synchronized boolean allWantedDone() {
         if (handle == null) return false;
-        Set<String> ids = selected();
+        Set<String> ids = active();
         long[] prog = handle.fileProgress();
         FileStorage fs = ti.files();
         boolean any = false;
@@ -551,7 +608,7 @@ public final class LibraryEngine {
 
     void saveResume() {
         if (handle != null && handle.isValid()) {
-            resumeSelection = selectionKey(selected());
+            resumeSelection = selectionKey(sessionIds);
             handle.saveResumeData();
         }
     }
@@ -592,7 +649,7 @@ public final class LibraryEngine {
         if (h == null) return 0;
         String base = webSeeds.get(0);
         if (!base.endsWith("/")) base += "/";
-        Set<String> ids = selected();
+        Set<String> ids = active();
         long[] prog = h.fileProgress();
         FileStorage fs = ti.files();
         List<Integer> todo = new ArrayList<>();
@@ -618,10 +675,14 @@ public final class LibraryEngine {
         stop();
         if (resumeFile.exists() && !resumeFile.delete()) log("Could not delete resume data");
         int fetched = 0;
+        webRate = 0;
         try {
             for (int i : todo) {
                 if (cancel) throw new InterruptedException("cancelled");
+                // Subjects paused after the fetch began are skipped; a partial ".part" file stays for later.
+                if (!wanted(rel(i), active())) continue;
                 String path = fs.filePath(i);
+                webFile = new File(rel(i)).getName();
                 long size = fs.fileSize(i);
                 File out = new File(saveDir, path), part = new File(saveDir, path + ".part");
                 out.getParentFile().mkdirs();
@@ -647,11 +708,23 @@ public final class LibraryEngine {
                             o.setLength(have);
                             o.seek(have);
                             byte[] buf = new byte[1 << 16];
+                            long windowStart = System.currentTimeMillis(), windowBytes = 0;
                             for (int r; (r = in.read(buf)) > 0; ) {
                                 if (cancel) throw new InterruptedException("cancelled");
                                 o.write(buf, 0, r);
+                                webBytes += r;
+                                windowBytes += r;
+                                long now = System.currentTimeMillis();
+                                if (now - windowStart >= 1000) {
+                                    webRate = windowBytes * 1000 / (now - windowStart);
+                                    windowStart = now;
+                                    windowBytes = 0;
+                                    if (!wanted(rel(i), active())) throw new SkipFile();
+                                }
                             }
                         }
+                    } catch (SkipFile e) {
+                        break;
                     } catch (IOException e) {
                         if (cancel) throw new InterruptedException("cancelled");
                         if (attempt >= 5) throw new IOException(rel(i) + ": " + e.getMessage(), e);
@@ -663,15 +736,54 @@ public final class LibraryEngine {
                     }
                 }
                 if (cancel) throw new InterruptedException("cancelled");
+                if (!part.isFile() || part.length() != size) { log("Paused " + new File(rel(i)).getName()); continue; }
                 if (out.exists() && !out.delete()) throw new IOException("cannot replace " + out);
                 if (!part.renameTo(out)) throw new IOException("cannot move " + part);
                 log(String.format("Web seed: fetched %s (%.1f MB)", rel(i), size / 1e6));
                 fetched++;
             }
         } finally {
+            webFile = null;
+            webRate = 0;
             if (!cancel) start(); // no resume data; cancellation must not restart a paused download
         }
         return fetched;
+    }
+
+    /** Thrown inside a web-seed read when the file's subject was paused; never escapes fetchFromWebSeed. */
+    private static final class SkipFile extends IOException {}
+
+    // ---- live numbers for the Downloads screen and the notification ----
+
+    /** One reading of the transfer: speeds in bytes per second, peer counts, DHT nodes, web-seed fallback. */
+    public static final class Metrics {
+        public long downRate, upRate, sessionDown, sessionUp, dhtNodes, webRate, webBytes;
+        public int peers, seeds, connections, knownPeers, knownSeeds;
+        /** True when libtorrent is connected (a session exists). */
+        public boolean torrent;
+        /** File being fetched from the Internet Archive, or null. */
+        public String webFile;
+    }
+
+    public synchronized Metrics metrics() {
+        Metrics m = new Metrics();
+        m.webFile = webFile;
+        m.webRate = webFile != null ? webRate : 0;
+        m.webBytes = webBytes;
+        if (handle == null || session == null) return m;
+        TorrentStatus s = handle.status();
+        m.torrent = true;
+        m.downRate = s.downloadPayloadRate();
+        m.upRate = s.uploadPayloadRate();
+        m.sessionDown = s.totalPayloadDownload();
+        m.sessionUp = s.totalPayloadUpload();
+        m.peers = s.numPeers();
+        m.seeds = s.numSeeds();
+        m.connections = s.numConnections();
+        m.knownPeers = s.listPeers();
+        m.knownSeeds = s.listSeeds();
+        try { m.dhtNodes = session.dhtNodes(); } catch (RuntimeException ignored) {}
+        return m;
     }
 
     // ---- verification ----

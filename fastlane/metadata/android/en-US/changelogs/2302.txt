@@ -1,0 +1,1 @@
+Pause or resume each subject on its own: the others keep downloading. Downloads now show live speed, peers, time left and whether files come from other copies of the library or the Internet Archive. Updating keeps downloaded subjects.

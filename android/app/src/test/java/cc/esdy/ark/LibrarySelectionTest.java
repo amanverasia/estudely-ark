@@ -28,4 +28,21 @@ public class LibrarySelectionTest {
         assertEquals(Set.of("food"), ready);
         assertEquals(Set.of("map", "repair"), additions);
     }
+
+    @Test public void pausedSubjectsAreLeftOutOfTheActiveAndWaitingSets() {
+        Set<String> selected = Set.of("food", "map", "repair");
+        assertEquals(Set.of("food", "repair"), LibrarySelection.active(selected, Set.of("map")));
+        assertEquals(Set.of("repair"), LibrarySelection.waiting(selected, Set.of("food"), Set.of("map")));
+        assertEquals(Set.of(), LibrarySelection.waiting(selected, Set.of("food"), Set.of("map", "repair")));
+    }
+
+    @Test public void onlyIncompleteSelectedSubjectsStayPaused() {
+        assertEquals(Set.of("map"), LibrarySelection.prunePaused(
+                Set.of("map", "food", "gone"), Set.of("food", "map"), Set.of("food")));
+    }
+
+    @Test public void resumingOneSubjectPausesTheOtherIncompleteOnes() {
+        assertEquals(Set.of("repair"), LibrarySelection.resumeOnly(
+                "map", Set.of("food", "map", "repair"), Set.of("food")));
+    }
 }

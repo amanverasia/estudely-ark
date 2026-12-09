@@ -26,9 +26,18 @@ JARSIGNER="$(dirname "$(realpath "$(command -v java)")")/jarsigner"
 VER=$(ssh -n -o BatchMode=yes -i "$K" "$W" "grep -o '\"versionName\": \"[^\"]*' $SRC/output-metadata.json | head -1" | sed 's/.*"//')
 OUT="release/android/v$VER"
 mkdir -p "$OUT/unsigned"
-scp -i "$K" "$W:$SRC/*-release-unsigned.apk" "$OUT/unsigned/"
 AAB="estudely-ark-android/app/build/outputs/bundle/release/app-release.aab"
-scp -i "$K" "$W:$AAB" "$OUT/unsigned/" || echo "(no AAB on the build machine; run bundleRelease for Play)"
+# Files already copied into $OUT/unsigned by other means (e.g. magic-wormhole, faster than scp) are used as they are,
+# but only if every one matches the SHA-256 of the build machine's copy. Otherwise fetch with scp.
+REMOTE_SUMS=$(ssh -n -o BatchMode=yes -i "$K" "$W" "cd $SRC && sha256sum *-release-unsigned.apk; cd ~/\$(dirname $AAB) && sha256sum app-release.aab 2>/dev/null" )
+if [ -n "$(ls "$OUT"/unsigned/*-release-unsigned.apk 2>/dev/null)" ] \
+   && (cd "$OUT/unsigned" && printf '%s\n' "$REMOTE_SUMS" | shasum -a 256 -c - >/dev/null); then
+  echo "using the unsigned files already in $OUT/unsigned (SHA-256 matches the build machine)"
+else
+  [ -n "$(ls "$OUT"/unsigned/* 2>/dev/null)" ] && echo "files in $OUT/unsigned are missing or differ from the build machine; fetching with scp"
+  scp -i "$K" "$W:$SRC/*-release-unsigned.apk" "$OUT/unsigned/"
+  scp -i "$K" "$W:$AAB" "$OUT/unsigned/" || echo "(no AAB on the build machine; run bundleRelease for Play)"
+fi
 
 printf "Keystore password for %s: " "$KS"; stty -echo 2>/dev/null || true; read -r ARK_KS_PASS; stty echo 2>/dev/null || true; echo
 export ARK_KS_PASS

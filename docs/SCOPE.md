@@ -1,6 +1,6 @@
 # Estudely Ark: Scope
 
-Status: v0.8, 8 December 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1, 2.1.1 and 2.1.2 released on GitHub 18 Nov 2026; 2.1.3, 2.2 and 2.2.1 released on GitHub 8 Dec 2026; Google Play live (https://play.google.com/store/apps/details?id=cc.esdy.ark); F-Droid under review.** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
+Status: v0.9, 9 December 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1, 2.1.1 and 2.1.2 released on GitHub 18 Nov 2026; 2.1.3, 2.2 and 2.2.1 released on GitHub 8 Dec 2026; 2.3 released on GitHub 9 Dec 2026; Google Play live (https://play.google.com/store/apps/details?id=cc.esdy.ark); F-Droid planned for early 2027.** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
 
 This document says what we are building, in what order, and what "done" means. It replaces the earlier brief's "proposals" where Aman has since decided. Exact byte figures live in [`manifest/candidates.tsv`](../manifest/candidates.tsv). This file only summarises them.
 
@@ -31,6 +31,7 @@ It is **not** a hotspot appliance, a Raspberry Pi build or a new internet servic
 | Education | OpenStax sets A (school basics) + B (nursing) + C (life and work) and LibreTexts K-12, about 1.65 GB | 16 Nov 2026 |
 | Internet Archive | Yes, but as the very last step, after the release is final and Aman approves the upload | 16 Nov 2026 |
 | Signing key | Aman creates it on their own machine just before the first public release | 16 Nov 2026 |
+| Internet sharing | Stays with BitTorrent (swarm, always-on seeder, Internet Archive web seed). No second internet transfer path (Tailcat, magic-wormhole and similar relay-based tools considered and dropped). Phone-to-phone sharing is for the offline, same-place case only; next step is a local hotspot + QR code flow | 9 Dec 2026 |
 
 ## 3. Phases
 
@@ -60,7 +61,7 @@ Out of scope for v1:
 
 - Downloads chosen modules over BitTorrent (libtorrent), reads ZIM files (libkiwix), shows maps (Organic Maps for routing/search, or bundled viewer), runs E4B where the phone can.
 - Seeds in the background with explicit user settings: Wi-Fi only / mobile data allowed, charging only, storage cap.
-- **Local sharing** matters more than internet seeding once the internet is gone: phone-to-phone over Wi-Fi Direct / hotspot, and acting as a local library server.
+- **Local sharing** matters more than internet seeding once the internet is gone: phone-to-phone over Wi-Fi Direct / hotspot, and acting as a local library server. Sharing over the internet stays BitTorrent's job (decision, 9 Dec 2026).
 - Verifies every module against the signed manifest, whatever channel it came from.
 - The APK ships inside the pack and on the local server, so it can spread without Play Store.
 - iOS: read and import only. iOS suspends background networking and Apple has historically rejected BitTorrent clients.

@@ -1,15 +1,15 @@
 # Android release checklist
 
-For each release (released so far: 2.0, 2.0.1, 2.1, 2.1.1 and 2.1.2, 17-18 Nov 2026; 2.1.3, 2.2 and 2.2.1, 8 Dec 2026). Public copy and uploads need Aman's approval of the text and the destination first.
+For each release (released so far: 2.0, 2.0.1, 2.1, 2.1.1 and 2.1.2, 17-18 Nov 2026; 2.1.3, 2.2 and 2.2.1, 8 Dec 2026; 2.3, 9 Dec 2026). Public copy and uploads need Aman's approval of the text and the destination first.
 
 ## 1. Version
-- `android/app/build.gradle.kts`: raise `baseVersionCode` (2.0 = 200, 2.0.1 = 201, 2.1 = 210, 2.2 = 220, 2.2.1 = 221) and `versionName`. Version codes come out as base x 10 + ABI: 0 universal, 1 armeabi-v7a, 2 arm64-v8a, 3 x86_64.
+- `android/app/build.gradle.kts`: raise `baseVersionCode` (2.0 = 200, 2.0.1 = 201, 2.1 = 210, 2.2 = 220, 2.2.1 = 221, 2.3 = 230) and `versionName`. Version codes come out as base x 10 + ABI: 0 universal, 1 armeabi-v7a, 2 arm64-v8a, 3 x86_64.
 - Store changelog: `fastlane/metadata/android/en-US/changelogs/<code>.txt` for each of the four codes (under 500 characters).
 - Release notes: `docs/publishing/release-notes-v<ver>.md`.
 
 ## 2. Build and sign
 1. `scripts/android_sync.sh assembleRelease bundleRelease` (build machine). The sync mirrors `android/` (it deletes the old tree first), so the build is clean; an overlay once compiled a deleted class into a release.
-2. `scripts/sign_apk.sh` on a Mac: asks for the keystore password, signs with `--alignment-preserved` (keeps the build's bytes, so F-Droid's reproducibility check passes; the build already aligns native libraries to 16 KB), verifies, writes `release/android/v<ver>/` + `SHA256SUMS`.
+2. `scripts/sign_apk.sh` on a Mac (if the unsigned files were already copied into `release/android/v<ver>/unsigned/`, e.g. with `wormhole send`, it uses them when their SHA-256 matches the build machine's; otherwise it fetches with scp): asks for the keystore password, signs with `--alignment-preserved` (keeps the build's bytes, so F-Droid's reproducibility check passes; the build already aligns native libraries to 16 KB), verifies, writes `release/android/v<ver>/` + `SHA256SUMS`.
 3. Checks: every APK carries certificate `9cf9432f…447d`; `apksigcopier compare` of each signed APK against its unsigned build passes; install over the previous release on the emulator (or a phone) keeps downloaded subjects; open a subject.
 
 ## 3. GitHub release (public repository)

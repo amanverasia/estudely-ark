@@ -100,8 +100,7 @@ public class DownloadService extends Service {
         for (;;) {
             download(e);
             synchronized (controls) {
-                if (restartRequested && !destroyed && !e.pausedByUser()
-                        && !e.verified().containsAll(e.selected())) {
+                if (restartRequested && !destroyed && !e.pausedByUser() && !e.waiting().isEmpty()) {
                     restartRequested = stopRequested = timedOut = false;
                     e.cancel = false;
                     continue;
@@ -137,6 +136,12 @@ public class DownloadService extends Service {
                     lastProgress = System.currentTimeMillis();
                     continue;
                 }
+                if (e.waiting().isEmpty() && !e.pausedModules().isEmpty()) {
+                    // Every subject left was paused one by one: nothing to fetch, so stop like a manual pause.
+                    e.setPausedByUser(true);
+                    e.log("All remaining subjects are paused");
+                    break;
+                }
                 TorrentStatus s = e.status();
                 if (s == null) break;
                 boolean checking = s.state() == TorrentStatus.State.CHECKING_FILES || s.state() == TorrentStatus.State.CHECKING_RESUME_DATA;
@@ -145,14 +150,19 @@ public class DownloadService extends Service {
                     // Re-check completion between subjects: the user can add a new download during verification.
                     for (ModuleCatalog.Module m : e.catalog.modules) {
                         if (stopRequested || !e.allWantedDone()) break;
-                        if (!e.selected().contains(m.id) || e.verified().contains(m.id)) continue;
+                        if (!e.waiting().contains(m.id)) continue; // paused subjects are not checked
                         nm.notify(1, note("Checking " + m.title, -1));
                         e.verify(m);
                     }
                     if (stopRequested) break;
                     if (e.allWantedDone()) {
-                        boolean good = e.verified().containsAll(e.selected());
-                        e.log(good ? "All selected subjects downloaded and checked" : "Some subjects could not be checked. Download again to repair");
+                        boolean good = e.waiting().isEmpty();
+                        boolean pausedLeft = !e.pausedModules().isEmpty();
+                        // Same rule as pausing the last subject: paused subjects left over mean downloads are paused.
+                        if (good && pausedLeft) e.setPausedByUser(true);
+                        e.log(!good ? "Some subjects could not be checked. Download again to repair"
+                                : pausedLeft ? "Downloaded and checked; the paused subjects are waiting for you"
+                                : "All selected subjects downloaded and checked");
                         e.setPausedByLimit(false);
                         break;
                     }
@@ -163,7 +173,8 @@ public class DownloadService extends Service {
                 long[] wp = e.wantedProgress();
                 long done = wp[0], total = Math.max(1, wp[1]);
                 int pct = (int) (100 * done / total);
-                nm.notify(1, note(String.format("Downloading: %d%% of %.1f GB · %d peer(s)", pct, total / 1e9, s.numPeers()), pct));
+                nm.notify(1, note(String.format(java.util.Locale.getDefault(), "Downloading: %d%% of %.1f GB · %s · %d peer(s)",
+                        pct, total / 1e9, speed(s.downloadPayloadRate()), s.numPeers()), pct));
                 if (done != lastDone) { lastDone = done; lastProgress = System.currentTimeMillis(); }
                 boolean stuck = !checking && System.currentTimeMillis() - lastProgress > 45_000;
                 if (stuck && System.currentTimeMillis() - lastFallback > 10 * 60_000) {
@@ -189,6 +200,12 @@ public class DownloadService extends Service {
             e.stop();
             if (finalMessage != null) e.log(finalMessage);
         }
+    }
+
+    static String speed(long bytesPerSecond) {
+        if (bytesPerSecond >= 1_000_000) return String.format(java.util.Locale.getDefault(), "%.1f MB/s", bytesPerSecond / 1e6);
+        if (bytesPerSecond >= 1_000) return String.format(java.util.Locale.getDefault(), "%.0f KB/s", bytesPerSecond / 1e3);
+        return bytesPerSecond + " B/s";
     }
 
     /** Short waits keep pause responsive without interrupting a resume-data write. */
