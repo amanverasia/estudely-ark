@@ -1,6 +1,6 @@
 # Phase B prototype: results
 
-Date: 16 November 2026. Prototype pack: `prototype/Offline-Pack-proto` (6.63 GB, 1,162 files, not for distribution).
+Initial prototype tested 16 November 2026. Later sections record subsequent releases and test dates. Prototype pack: `prototype/Offline-Pack-proto` (6.63 GB, 1,162 files, not for distribution).
 Built with `scripts/build_pack.py src/proto-spec.json prototype/downloads prototype/Offline-Pack-proto`.
 
 "Offline" on macOS means the servers ran under `sandbox-exec` with `scripts/offline.sb`, which blocks every network connection except to this machine. Any hidden download would have failed. On the VM, servers were bound to 127.0.0.1 but not network-isolated.
@@ -93,7 +93,7 @@ Downloads: all checked. SHA-256 where upstream publishes it (ZIMs, models, minis
 
 ## Windows and Linux on GitHub Actions (16 November 2026)
 
-Workflow `.github/workflows/pack-test.yml` (private repo `estudely-ark`) builds a partial pack (water + Python docs ZIMs, 3 Hesperian PDFs, map assets, place index, Windows/Linux readers, llama.cpp, E4B), signs it with a throwaway key, and runs the launchers. Windows tests run in Windows PowerShell 5.1.
+Workflow `.github/workflows/pack-test.yml` builds a partial pack (water + Python docs ZIMs, 3 Hesperian PDFs, map assets, place index, Windows/Linux readers, llama.cpp, E4B), signs it with a throwaway key, and runs the launchers. Windows tests run in Windows PowerShell 5.1.
 
 | Check | Windows x64 (Server 2025, 4 vCPU) | Windows ARM64 (Win 11) | Linux x64 (Ubuntu) |
 |---|---|---|---|
@@ -122,7 +122,7 @@ Bugs found by these runs: Windows kiwix-serve missing its ICU DLLs (fixed in the
 
 Found and fixed before signing:
 - The front page said "Release v1 test build (not for distribution)" (the spec's default label). The build now passes the release name: "v1.0, November 2026".
-- The phone maps were data version 260714 (July), but the bundled Organic Maps app (2026.11.11-39) expects 261110. Re-downloaded all 34 India regions plus World and WorldCoasts at 261110 (1.66 GB). Every size matches the app's own `assets/countries.json`, which is now `research/om_countries.json`.
+- The phone maps were data version 260714 (July), but the bundled Organic Maps app (2026.11.11-39) expects 261110. Re-downloaded all 34 India regions plus World and WorldCoasts at 261110 (1.66 GB). Every size matches the app's own `assets/countries.json`, which is saved as [`research/om_countries_261110.json`](../research/om_countries_261110.json).
 
 Checked on the rebuilt pack (32,018,016,876 bytes, 1,119 files, test-signed):
 - Verify: signature GOOD, 1,119 files OK.
@@ -138,15 +138,15 @@ Checked on the rebuilt pack (32,018,016,876 bytes, 1,119 files, test-signed):
 - `make_torrent.py` now refuses to build unless the pack is signed with the given release-key fingerprint and the signature verifies (tested: wrong key, missing flag and edited manifest are refused).
 - Still untested: Android sideload (copying into `Android/data/app.organicmaps/files/`), macOS Gatekeeper on a clean Mac, and a Windows volunteer.
 
-## v1.0 release torrent (16 Nov 2026), not yet published
+## v1.0 release torrent (published 16 Nov 2026)
 
 - Signed by Aman's release key `SHA256:PAm9fPRpBLPaPXZVXO3g+ixxl4QW/LSjIhvWDe7uZ4E`. Verify: GOOD, 1,119 files OK. The key comment (computer name) is not in the pack.
-- `release/Estudely-Ark-v1.0-2026-11.torrent`: v1 `e2b95e10be196280c33fe85cb7c679f77f906fb5`, v2 `926678ea8c7523abf6104605ca16a72adb8df5bfd49e471cd83b8b30147271d3`. 61,757 pieces of 512 KiB.
+- `release/Estudely-Ark-v1.0-2026-11.torrent`: v1 `e2b95e10be196280c33fe85cb7c679f77f906fb5`, v2 `926678ea8c7523abf6104605ca16a72adb8df5bfd49e471cd83b8b30147271d3`. 61,757 pieces of 512 KiB. The canonical record of this torrent (SHA-256, info-hashes, magnet, trackers, web seed, creation date) is `release/Estudely-Ark-v1.0-2026-11.torrent.json`; `scripts/sync_torrent.sh --check` verifies the release, Android and site copies and the magnet in `site/public/index.html` against it.
 - Trackers: opentrackr, open.demonii.com, torrent.eu.org, open.stealth.si, exodus.desync.com. Web seed `https://archive.org/download/estudely-ark-v1.0-2026-11/`. Changing either means a new torrent and new hashes.
 
 ## v2 Android prototype (16-17 Nov 2026)
 
-Code: `android/` (Java, AGP 9.4.1, Gradle 9.9.1, compileSdk 36, minSdk 26; libkiwix 2.7.0, libtorrent4j 2.1.0-39, BouncyCastle 1.86). Built on the build machine with `scripts/android_sync.sh`; emulator helper `scripts/android_emu.sh`. Debug APK: `release/android/EstudelyArk-prototype-0.1-debug.apk` (not for distribution; it dials the always-on seeder directly in debug builds).
+Code: `android/` (Java, AGP 9.4.1, Gradle 9.9.1, compileSdk 36, minSdk 26; libkiwix 2.7.0, libtorrent4j 2.1.0-39, BouncyCastle 1.86). Built on the build machine with `scripts/android_sync.sh`; emulator helper `scripts/android_emu.sh`. The prototype debug APK connected directly to the test seeder. It was a local test artifact and is no longer available here.
 
 | Test (emulator, Android 16 x86_64) | Result |
 |---|---|
@@ -279,7 +279,7 @@ PDF viewer, real Hesperian chapter (`en_hcwb_2000_07.pdf`, 12 pages), opened thr
 
 Archive titles: with the real signed `MANIFEST.tsv`, `MANIFEST.tsv.sig` and `devdocs_en_c_2026-10.zim` placed as a downloaded Computing subject, the list shows **C Docs** from the ZIM's `Title` metadata (with `2026-10` in the detail line) instead of the file-name label. Opening it shows the same title in the reader toolbar, the full-width DevDocs layout and the Contents button.
 
-Automated: 27/27 JVM tests, debug lint 0 errors (33 warnings). The signed 2.1.1 APKs in `release/android/v2.1.1/` were built before this fix and must be rebuilt and re-signed before publishing.
+Automated: 27/27 JVM tests, debug lint 0 errors (33 warnings). The initial signed APKs predated this fix. [Version 2.1.1](https://github.com/amanverasia/estudely-ark/releases/tag/v2.1.1) was published on 18 November 2026.
 
 ## ZIM reader: PDFs and the zimgit search crash (moto g52, debug 2.1.1, 18 Nov)
 
@@ -367,3 +367,47 @@ Dry-running the Play foreground-service demo on `ark-test` (a second machine, An
 - **Import-only sharing and re-check (`PackImport`):** `PackImport.copy()` now writes verified `MANIFEST.tsv` and `MANIFEST.tsv.sig` atomically into `packDir` after copying each subject's files (not on failed or cancelled imports). On the import-only emulator state, **Share with another phone** starts `PackServerService` with a 6-character code, `Address: http://10.0.2.15:8080`, and live `Sharing at http://10.0.2.15:8080` notification, and **Check my library again** returns `Everything checks out` (`1 subject checked against the signed file list. All good.`).
 - **Notification prompt (`MainActivity`):** shared `requestNotifications()` helper prompts on Android 13+ before starting `ImportService` or `PackServerService`.
 - **Checks:** JVM tests 100/100 (new: `SafPackSourceTest`, manifest persistence + failure/cancel + `PackServer` onward-sharing in `PackImportCopyTest`); `lintDebug` and `lintRelease` 0 errors.
+
+## Android releases 2.3 and 2.3.1 (9 Dec 2026)
+
+- [2.3](publishing/release-notes-v2.3.md) added per-subject pause and resume, connection details and download speed in the notification. The signed x86_64 APK installed over 2.2.1 on the emulator.
+- [2.3.1](publishing/release-notes-v2.3.1.md) corrected the nearby sharing address selection for Wi-Fi and hotspots. The signed x86_64 APK installed over 2.3 on the emulator. Replacing example IPs in test fixtures produced byte-identical unsigned APKs.
+- For each release, applying the extracted signatures to all four unsigned APKs with `apksigcopier` yielded byte-for-byte matches with the signed APKs. These were checks of the project builds; the separate F-Droid rebuild is tracked in the [publishing checklist](publishing/CHECKLIST.md).
+
+## Desktop launcher and verifier (15 Dec 2026)
+
+On Apple Silicon, a partial build using the local Delhi prototype and two CI place
+names contained 42 manifest files (371,896,286 bytes measured in that test build).
+With network access restricted to loopback, the launcher waited for Kiwix and
+miniserve on custom ports. WebKit showed the Hindi start page at 360 px, found
+the water archive, displayed a sample phone address, searched the map and rendered
+English and Devanagari labels near Chandni Chowk. The page made no non-local
+requests and reported the lost connection after the launcher stopped.
+
+With a temporary signing key, Verify detected a changed byte and accepted the
+restored file. Without ssh-keygen it printed the same key fingerprint using
+OpenSSL, checked all 42 files and exited 3 (authenticity unconfirmed).
+
+## ZIM query lookup and media seeking (15 Dec 2026)
+
+Android 16 x86_64 emulator, WebView 159.0.8154.58, a synthetic local ZIM opened with the debug `openZim` intent:
+
+- A page fetched three entries with the same path. The reader found the exact `?edition=two` entry, decoded `?edition=three%20words` to match an entry with a space, and fell back to the base entry for an unknown cache-buster.
+- With `ABCDEFGHIJ` as the resource, `bytes=2-4`, `bytes=7-` and `bytes=-3` returned `206` with `CDE`, `HIJ` and `HIJ` respectively and the correct `Content-Range`. The old debug app returned `200` and read past the end of the first range. WebView already skips to the start itself, so the response stream ends at the requested byte but starts at byte zero. An out-of-bounds request surfaced as a failed fetch in this WebView.
+- A 15-second WAV reported 15 seconds seekable and `seeked` at 12.5 seconds after setting `currentTime` to 12.5. The previous debug app reported zero for both.
+
+## Waiting for a download network (15 Dec 2026)
+
+Android 16 x86_64 emulator, debug app, mobile data available and Wi-Fi-only downloads enabled:
+
+- With Wi-Fi off, selecting Computing left a connectivity-constrained job waiting, no running Ark service and no torrent start. Force-stopping the app removed the job; reopening it restored the pending request without a notification prompt.
+- With the app in the background, enabling Wi-Fi started the worker. Disabling Wi-Fi stopped it and left the job waiting again. Tapping Pause then removed the job and the UI showed “Paused by you” even after Wi-Fi returned. This exercised the handoff, not a full subject download.
+- JVM tests cover the cost policy for VPN routes. Android's metered VPN flag is respected even when another network is available. A live VPN handoff was not tested.
+
+## Android 2.4 release checks (15 Dec 2026)
+
+- The release build passed 173 JVM tests. Debug and release lint reported no errors. Nine offline instrumentation checks passed on an Android 16 x86_64 emulator.
+- On a fresh emulator in airplane mode, the signed 2.4 APK (2403) installed over the published 2.3.1 APK (2313). The original install time, dark theme and paused Food and growing download survived the update. Switching the app language to Hindi showed the same paused download in Hindi.
+- A separate upgrade rehearsal with temporary signing keys kept the Python documentation archive, its SHA-256, a saved PDF page and subject selections. Search and reading worked offline. Checking all 482 book labels in English and Hindi found no non-empty files shown as `0 MB`.
+- All four release APKs verified with the published certificate. Applying each signature to its unsigned build with `apksigcopier` reproduced the signed APK byte for byte. The signed universal APK measured 205,624,324 bytes (206 MB rounded). This comparison used the project builds, not an independent F-Droid rebuild.
+- `bundletool` 1.18.3 validated the signed Play bundle (`cc.esdy.ark`, version code 2400). Its 200 original entries matched the unsigned build; only the three signing entries were added.

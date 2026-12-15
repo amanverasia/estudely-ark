@@ -12,7 +12,9 @@ the Hesperian books, the PhET simulations, the iFixit guides and most OpenStax t
 copying it for friends, schools and clinics, or charging only the cost of a USB drive is
 fine. Selling it for profit is not.
 
-Licences below were checked against each source on 16 November 2026.
+Original release notes: 16 November 2026. On 15 December 2026 we rechecked
+the Gemma model cards, OpenStax Physics and Introductory Statistics 2e, and
+the Kiwix source tags and licences listed below.
 
 
 CONTENT
@@ -66,7 +68,10 @@ DevDocs (Python, HTML, CSS, JavaScript, DOM, Git, SQLite, Bash, man pages, HTTP,
 
 OpenStax textbooks
   OpenStax, Rice University. https://openstax.org
-  Most books CC BY-NC-SA 4.0 (non-commercial); "Physics" and "Statistics" CC BY 4.0.
+  All included titles except "Physics" use CC BY-NC-SA 4.0, including the 2026 PDF of
+  "Introductory Statistics 2e". "Physics" by Texas Education Agency uses CC BY 4.0.
+  https://openstax.org/details/books/introductory-statistics-2e
+  https://openstax.org/details/books/physics
   Download for free at openstax.org.
 
 LibreTexts K-12 textbooks
@@ -103,8 +108,11 @@ Android map files
 PROGRAMS
 --------
 
-Kiwix Desktop, Kiwix for macOS, Kiwix Android, kiwix-serve (kiwix-tools)
-  Kiwix project. GPL-3.0. https://kiwix.org
+Kiwix project (https://kiwix.org). Source code for the bundled versions:
+  kiwix-serve (kiwix-tools), GPL-3.0: https://github.com/kiwix/kiwix-tools/tree/3.8.1
+  Kiwix Desktop, GPL-3.0: https://github.com/kiwix/kiwix-desktop/tree/2.5.1
+  Kiwix Android, GPL-3.0: https://github.com/kiwix/kiwix-android/tree/v3.14.1
+  Kiwix for macOS, LGPL-3.0: https://github.com/kiwix/kiwix-apple/tree/3.9.0
 
 miniserve
   Sven-Hendrik Haase and contributors. MIT. https://github.com/svenstaro/miniserve
@@ -126,7 +134,9 @@ AI MODELS
 ---------
 
 Gemma 4 E4B and Gemma 4 12B (quantization-aware trained, Q4_0), with image/audio projectors
-  Google DeepMind. Apache-2.0. https://ai.google.dev/gemma
+  Google DeepMind. Apache-2.0. https://ai.google.dev/gemma/docs/gemma_4_license
+  https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/tree/4b4a2c1d584be7264f87aac328a1bc739ce81b6c
+  https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/tree/29d097773436b69ff9feafd636ab4cf873786537
   The models can make mistakes. Do not rely on them for medical or safety decisions.
 
 

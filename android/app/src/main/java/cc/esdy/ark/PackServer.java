@@ -13,6 +13,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -31,6 +33,9 @@ import java.util.concurrent.TimeUnit;
 final class PackServer implements Closeable {
     private static final int MAX_LINE = 8 * 1024, MAX_HEADERS = 64, MAX_PAIR_ATTEMPTS = 5;
     private static final String CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    // Stable wire responses. The receiving app displays these in its own language.
+    static final String WRONG_CODE = "Wrong code";
+    static final String SHARING_STOPPED = "Too many wrong codes. Sharing stopped.";
 
     private final ServerSocket socket;
     private final ExecutorService workers = Executors.newFixedThreadPool(4);
@@ -41,7 +46,11 @@ final class PackServer implements Closeable {
     private final Map<String, Long> sizes = new LinkedHashMap<>();
     private volatile boolean running = true;
     private int pairFailures;
-    private long lastActivity = System.currentTimeMillis();
+    private final Object activityLock = new Object();
+    // Track accepted sockets even before the first request line and while queued.
+    private final Set<Socket> clients = new HashSet<>();
+    private int activeRequests;
+    private long lastActivityNanos = System.nanoTime();
 
     /** Serves the given pack-relative files plus the signed manifest. Port 0 picks a free one. */
     PackServer(int port, Map<String, File> files, byte[] manifest, byte[] signature, String code) throws IOException {
@@ -68,9 +77,28 @@ final class PackServer implements Closeable {
         return token;
     }
 
-    /** Milliseconds since the last request, for the idle stop. */
-    long idleMillis() {
-        return System.currentTimeMillis() - lastActivity;
+    /** Prevents new requests from starting once the service has decided to stop for inactivity. */
+    boolean beginIdleShutdown(long idleLimitMillis) {
+        synchronized (activityLock) {
+            if (activeRequests != 0
+                    || System.nanoTime() - lastActivityNanos <= TimeUnit.MILLISECONDS.toNanos(idleLimitMillis)) {
+                return false;
+            }
+            running = false;
+            return true;
+        }
+    }
+
+    boolean hasActiveRequest() {
+        synchronized (activityLock) { return activeRequests > 0; }
+    }
+
+    private boolean beginRequest() {
+        synchronized (activityLock) {
+            if (!running) return false;
+            activeRequests++;
+            return true;
+        }
     }
 
     private static String randomCode() {
@@ -95,21 +123,37 @@ final class PackServer implements Closeable {
         while (running) {
             try {
                 Socket client = socket.accept();
-                workers.execute(() -> handle(client));
+                synchronized (activityLock) {
+                    if (!running || clients.size() >= 12) {
+                        client.close();
+                        continue;
+                    }
+                    clients.add(client);
+                    workers.execute(() -> handle(client));
+                }
             } catch (IOException e) {
-                if (running) System.err.println("PackServer: accept failed: " + e);
-                return;
+                if (!running || socket.isClosed()) return;
+                System.err.println("PackServer: accept failed: " + e);
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
         }
     }
 
     private void handle(Socket client) {
+        boolean active = false;
         try (Socket s = client) {
-            s.setSoTimeout(30_000);
+            s.setSoTimeout(5_000);
             InputStream in = new BufferedInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();
             String requestLine = line(in);
             if (requestLine == null) return;
+            active = beginRequest();
+            if (!active) return;
             String[] parts = requestLine.split(" ");
             if (parts.length < 2) {
                 error(out, 400, "Bad request");
@@ -123,7 +167,6 @@ final class PackServer implements Closeable {
                 int colon = header.indexOf(':');
                 if (colon > 0) headers.put(header.substring(0, colon).trim().toLowerCase(Locale.ROOT), header.substring(colon + 1).trim());
             }
-            lastActivity = System.currentTimeMillis();
             if (method.equals("POST") && rawPath.equals("/pair")) {
                 long length = 0;
                 try {
@@ -149,17 +192,17 @@ final class PackServer implements Closeable {
                 return;
             }
             if (rel.equals("MANIFEST.tsv")) {
-                bytes(out, method.equals("HEAD"), "MANIFEST.tsv", manifest, headers.get("range"));
+                bytes(out, method.equals("HEAD"), "MANIFEST.tsv", manifest);
                 return;
             }
             if (rel.equals("MANIFEST.tsv.sig")) {
-                bytes(out, method.equals("HEAD"), "MANIFEST.tsv.sig", signature, headers.get("range"));
+                bytes(out, method.equals("HEAD"), "MANIFEST.tsv.sig", signature);
                 return;
             }
             if (rel.equals("list")) {
                 StringBuilder sb = new StringBuilder();
                 for (Map.Entry<String, Long> e : sizes.entrySet()) sb.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
-                bytes(out, method.equals("HEAD"), "list", sb.toString().getBytes(StandardCharsets.UTF_8), null);
+                bytes(out, method.equals("HEAD"), "list", sb.toString().getBytes(StandardCharsets.UTF_8));
                 return;
             }
             File file = files.get(rel);
@@ -172,6 +215,14 @@ final class PackServer implements Closeable {
             // Client went away (or timed out); nothing to report.
         } catch (RuntimeException e) {
             System.err.println("PackServer: request failed: " + e);
+        } finally {
+            synchronized (activityLock) {
+                clients.remove(client);
+                if (active) {
+                    activeRequests--;
+                    lastActivityNanos = System.nanoTime();
+                }
+            }
         }
     }
 
@@ -194,12 +245,12 @@ final class PackServer implements Closeable {
                 return;
             }
             if (++pairFailures >= MAX_PAIR_ATTEMPTS) {
-                error(out, 403, "Too many wrong codes. Sharing stopped.");
+                error(out, 403, SHARING_STOPPED);
                 close();
                 return;
             }
         }
-        error(out, 403, "Wrong code");
+        error(out, 403, WRONG_CODE);
     }
 
     private void index(OutputStream out, boolean head) throws IOException {
@@ -216,39 +267,25 @@ final class PackServer implements Closeable {
                     .append(html(e.getKey())).append("</a> (").append(e.getValue()).append(" bytes)</li>");
         }
         sb.append("</ul><p><a href=\"/s/").append(token).append("/MANIFEST.tsv\">MANIFEST.tsv</a></p>");
-        bytes(out, head, "index.html", sb.toString().getBytes(StandardCharsets.UTF_8), null);
+        bytes(out, head, "index.html", sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private void file(OutputStream out, boolean head, String name, File file, String range) throws IOException {
         long length = file.length();
-        long start = 0, end = length - 1;
-        boolean partial = false;
-        if (range != null && range.startsWith("bytes=")) {
-            String spec = range.substring(6);
-            int dash = spec.indexOf('-');
-            try {
-                if (dash > 0) {
-                    start = Long.parseLong(spec.substring(0, dash));
-                    if (dash + 1 < spec.length()) end = Math.min(Long.parseLong(spec.substring(dash + 1)), length - 1);
-                } else if (dash == 0 && spec.length() > 1) {
-                    start = Math.max(0, length - Long.parseLong(spec.substring(1)));
-                }
-                partial = start <= end && start < length;
-            } catch (NumberFormatException ignored) {
-                partial = false;
-            }
-            if (!partial) {
-                error(out, 416, "Bad range");
-                return;
-            }
+        ByteRange partial = ByteRange.parse(range, length);
+        if (range != null && partial == null) {
+            out.write(("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */" + length
+                    + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            return;
         }
-        long count = end - start + 1;
+        long start = partial == null ? 0 : partial.start;
+        long count = partial == null ? length : partial.length();
         StringBuilder h = new StringBuilder();
-        h.append(partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
+        h.append(partial != null ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
         h.append("Content-Type: application/octet-stream\r\n");
         h.append("Content-Length: ").append(count).append("\r\n");
         h.append("Accept-Ranges: bytes\r\n");
-        if (partial) h.append("Content-Range: bytes ").append(start).append('-').append(end).append('/').append(length).append("\r\n");
+        if (partial != null) h.append("Content-Range: ").append(partial.contentRange(length)).append("\r\n");
         h.append("Content-Disposition: attachment; filename=\"").append(name.substring(name.lastIndexOf('/') + 1).replace('"', '_')).append("\"\r\n");
         h.append("Connection: close\r\n\r\n");
         out.write(h.toString().getBytes(StandardCharsets.US_ASCII));
@@ -275,9 +312,9 @@ final class PackServer implements Closeable {
         out.flush();
     }
 
-    private static void bytes(OutputStream out, boolean head, String name, byte[] data, String range) throws IOException {
+    private static void bytes(OutputStream out, boolean head, String name, byte[] data) throws IOException {
         String h = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + data.length
-                + "\r\nAccept-Ranges: bytes\r\nContent-Disposition: attachment; filename=\"" + name + "\"\r\nConnection: close\r\n\r\n";
+                + "\r\nAccept-Ranges: none\r\nContent-Disposition: attachment; filename=\"" + name + "\"\r\nConnection: close\r\n\r\n";
         out.write(h.getBytes(StandardCharsets.US_ASCII));
         if (!head) out.write(data);
         out.flush();
@@ -290,7 +327,7 @@ final class PackServer implements Closeable {
     /** A HEAD response carries the headers only: a body would corrupt the next response on a reused connection. */
     private static void error(OutputStream out, int status, String message, boolean head) throws IOException {
         byte[] body = message.getBytes(StandardCharsets.UTF_8);
-        String reason = status == 403 ? "Forbidden" : status == 404 ? "Not Found" : status == 416 ? "Range Not Satisfiable" : status == 405 ? "Method Not Allowed" : "Bad Request";
+        String reason = status == 403 ? "Forbidden" : status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed" : "Bad Request";
         out.write(("HTTP/1.1 " + status + " " + reason + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: "
                 + body.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         if (!head) out.write(body);
@@ -345,16 +382,17 @@ final class PackServer implements Closeable {
     }
 
     @Override public void close() {
-        running = false;
-        try {
-            socket.close();
-        } catch (IOException ignored) {
+        Socket[] pending;
+        synchronized (activityLock) {
+            running = false;
+            pending = clients.toArray(new Socket[0]);
+            clients.clear();
+        }
+        try { socket.close(); } catch (IOException ignored) { }
+        // Interrupting a thread alone cannot unblock a socket read or write.
+        for (Socket client : pending) {
+            try { client.close(); } catch (IOException ignored) { }
         }
         workers.shutdownNow();
-        try {
-            workers.awaitTermination(2, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 }

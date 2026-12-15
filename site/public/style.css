@@ -1,7 +1,6 @@
-@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
-@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/ibm-plex-mono-latin-700-normal.woff2") format("woff2"); }
-@font-face { font-family: "Source Serif 4 Variable"; font-style: normal; font-weight: 200 900; font-display: swap; src: url("fonts/source-serif-4-latin-opsz-normal.woff2") format("woff2-variations"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/ibm-plex-mono-latin-400-normal.woff2?v=08949f72") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/ibm-plex-mono-latin-500-normal.woff2?v=01d28544") format("woff2"); }
+@font-face { font-family: "Source Serif 4 Variable"; font-style: normal; font-weight: 200 900; font-display: swap; src: url("fonts/source-serif-4-latin-opsz-normal.woff2?v=f2ea9c12") format("woff2-variations"); }
 
 :root {
   --bg: #f4f1ea; --paper: #faf8f3; --ink: #1c1b19; --muted: #6b665c; --hair: #d8d2c4;
@@ -29,6 +28,7 @@ a { color: var(--blue); }
 button { font: inherit; color: inherit; border: 1px solid var(--hair); background: none; border-radius: 3px; padding: 3px 8px; cursor: pointer; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 p { margin: 0 0 12px; }
+b, strong { font-weight: 500; }
 code { font-family: var(--mono); background: var(--paper); border: 1px solid var(--hair); border-radius: 3px; padding: 0 4px; word-break: break-all; }
 
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: 40; background: var(--paper); border: 1px solid var(--ink); border-radius: 3px; padding: 8px 12px; transform: translateY(-200%); }
@@ -75,7 +75,20 @@ h2 { font-size: 22px; margin: 44px 0 6px; }
 
 ol, ul { padding-left: 22px; margin: 0 0 12px; }
 li { margin-bottom: 6px; }
-.fp { background: var(--paper); border: 1px solid var(--hair); border-radius: 3px; padding: 12px 14px; margin: 8px 0 12px; word-break: break-all; font-weight: 500; }
+.fp {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: space-between;
+  background: var(--paper); border: 1px solid var(--hair); border-radius: 3px; padding: 12px 14px;
+  margin: 8px 0 12px; overflow-wrap: anywhere; font-weight: 500;
+}
+.fp button, .hashes { font-size: 12px; font-weight: 400; }
+.hashes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; }
+.hashes dt { color: var(--muted); }
+.hashes dd { margin: 0; }
+.hashes code, #fingerprint { user-select: all; }
+@media (max-width: 695px) {
+  .hashes { display: block; }
+  .hashes dd { margin: 3px 0 12px; }
+}
 .small { color: var(--muted); font-size: 12px; }
 
 .footer { max-width: 980px; margin: 0 auto; padding: 16px max(16px, 4vw) 32px; border-top: 1px solid var(--hair); color: var(--muted); font-size: 11px; text-align: center; }

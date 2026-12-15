@@ -7,23 +7,35 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <application android:label="Estudely Ark" android:allowBackup="false" android:theme="@style/Ark"
+    <application android:label="@string/app_name" android:allowBackup="false" android:theme="@style/Ark" android:supportsRtl="true"
+        android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         tools:replace="android:label,android:allowBackup,android:icon,android:roundIcon">
-        <activity android:name=".MainActivity" android:exported="true">
+        <!-- These programmatic, fluid layouts can resize in place. Keep native searches, the live
+             WebView and transfer dialogs (including unsent pairing details) in memory on rotation.
+             Locale, font scale, density and theme changes still recreate the activities. -->
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".ModuleActivity" android:exported="false" />
-        <activity android:name=".LibrarySearchActivity" android:exported="false" />
-        <activity android:name=".ZimActivity" android:exported="false" />
-        <activity android:name=".PdfActivity" android:exported="false" />
-        <activity android:name=".MapActivity" android:exported="false" />
+        <activity android:name=".ModuleActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name=".LibrarySearchActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name=".ZimActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name=".PdfActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name=".MapActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name=".AboutActivity" android:exported="false" />
-        <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".DownloadService$PauseReceiver" android:exported="false" />
         <service android:name=".ImportService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".PackServerService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".LibraryMoveService" android:exported="false" android:foregroundServiceType="dataSync" />

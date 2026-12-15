@@ -20,11 +20,11 @@ final class LocalAddress {
 
     /** What kind of link an address belongs to; the order is the preference order. */
     enum Kind {
-        WIFI("Wi-Fi"), ETHERNET("Ethernet"), HOTSPOT("this phone's hotspot"), TETHER("USB or Bluetooth tethering"),
-        OTHER("local network"), CELLULAR("mobile data"), VPN("VPN");
+        WIFI(R.string.link_wifi), ETHERNET(R.string.link_ethernet), HOTSPOT(R.string.link_hotspot),
+        TETHER(R.string.link_tether), OTHER(R.string.link_other), CELLULAR(R.string.link_cellular), VPN(R.string.link_vpn);
 
-        final String label;
-        Kind(String label) { this.label = label; }
+        final int label;
+        Kind(int label) { this.label = label; }
         boolean reachable() { return this != CELLULAR && this != VPN; }
     }
 

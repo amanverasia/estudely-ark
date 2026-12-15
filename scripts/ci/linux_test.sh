@@ -12,7 +12,28 @@ wait_url() { i=0; while [ $i -lt "$2" ]; do [ "$(code "$1")" = 200 ] && return 0
 
 # Torrent clients and FAT/exFAT drives can drop the executable bit: test the `sh` route on non-executable files.
 chmod -x "$PACK"/*.sh "$PACK"/*.command
-check 'Verify.sh via sh reports genuine' sh -c "sh '$PACK/Verify.sh' | tee /dev/stderr | grep -q 'genuine and undamaged'"
+verify_signed() {
+  output=$(sh "$PACK/Verify.sh") || { echo "$output"; return 1; }
+  printf '%s\n' "$output" | grep -F 'Signature: GOOD' &&
+    printf '%s\n' "$output" | grep -Fx 'RESULT: The listed files present are undamaged.'
+}
+verify_without_ssh_keygen() (
+  tools_dir=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tools_dir"' EXIT
+  for tool in dirname sha256sum wc find awk mktemp rm openssl; do
+    ln -s "$(command -v "$tool")" "$tools_dir/$tool" || exit 1
+  done
+  status=0
+  output=$(PATH="$tools_dir" /bin/sh "$PACK/Verify.sh") || status=$?
+  printf '%s\n' "$output"
+  expected=$(awk '{print $3" "$4}' "$PACK/KEYS/allowed_signers" | ssh-keygen -lf - | awk '{print $2}')
+  [ "$status" -eq 3 ] &&
+    [ -n "$expected" ] && printf '%s\n' "$output" | grep -F "$expected" &&
+    printf '%s\n' "$output" | grep -Fx 'RESULT: The files you have match the manifest, but the signature could not be checked. Authenticity is NOT confirmed.' &&
+    ! printf '%s\n' "$output" | grep -q 'genuine and undamaged'
+)
+check 'Verify.sh via sh reports file integrity and matching signature' verify_signed
+check 'Verify.sh without ssh-keygen reports unconfirmed authenticity' verify_without_ssh_keygen
 
 NO_BROWSER=1 sh "$PACK/Start-Library.sh" > /tmp/lib.log 2>&1 &
 LIB=$!

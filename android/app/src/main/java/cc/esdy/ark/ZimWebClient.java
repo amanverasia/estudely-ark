@@ -7,8 +7,18 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.kiwix.libzim.Archive;
 import org.kiwix.libzim.Item;
@@ -75,15 +85,84 @@ public final class ZimWebClient extends WebViewClient {
         // Opening Contents shows the current page's entry, not the top of a long list.
         + "var a=open&&document.querySelector('._sidebar .active');if(a)a.scrollIntoView({block:'center'})};})();</script>";
 
-    /** Adds PHONE_LAYOUT to an HTML page, right after <head> (or at the start if there is none). */
-    static byte[] withPhoneLayout(byte[] html, String extra) {
-        String page = new String(html, java.nio.charset.StandardCharsets.UTF_8);
-        String add = PHONE_LAYOUT + extra;
-        // After <head> so it comes before the archive's own styles; "light only" in a later stylesheet would win
-        // over a plain rule, hence !important in ALLOW_DARKENING.
-        int at = page.indexOf("<head>");
-        page = at < 0 ? add + page : page.substring(0, at + 6) + add + page.substring(at + 6);
-        return page.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private static final Pattern MIME_PARAMETER = Pattern.compile(
+            ";\\s*([^\\s=;]+)\\s*=\\s*(?:\"((?:[^\"\\\\]|\\\\.)*+)\"|([^;]*))");
+
+    static String responseCharset(String mime, String type) {
+        Matcher parameter = MIME_PARAMETER.matcher(mime);
+        while (parameter.find()) {
+            if ("charset".equalsIgnoreCase(parameter.group(1))) {
+                String charset = (parameter.group(2) != null ? parameter.group(2) : parameter.group(3)).trim();
+                if (!charset.isEmpty()) return charset;
+            }
+        }
+        return type.startsWith("text/") || type.endsWith("javascript") || type.endsWith("json") ? "utf-8" : null;
+    }
+
+    private static final String TAG_END = "(?:[^>\"']|\"[^\"]*\"|'[^']*')*+>";
+    private static final String HTML_SPACE = "(?:[\\t\\n\\f\\r ]+|<!--.*?-->)*+";
+    private static final Pattern HTML_START = Pattern.compile(
+            "\\A((?:\\uFEFF|\\u00EF\\u00BB\\u00BF)?" + HTML_SPACE + "(?:<!doctype(?=\\s)" + TAG_END + ")?)"
+                    + "(?:" + HTML_SPACE + "(?:<html(?=[\\s/>])" + TAG_END + HTML_SPACE + ")?"
+                    + "<head(?=[\\s/>])" + TAG_END + ")?",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    private static final String ASCII_PROBE = "\t\n\r !\"'-/<=>?AZaz09";
+
+    /** True when ASCII markup has the same single-byte encoding as in US-ASCII, as in UTF-8 and the ISO-8859 family. */
+    static boolean asciiCompatible(Charset charset) {
+        return charset.canEncode() && java.util.Arrays.equals(ASCII_PROBE.getBytes(charset),
+                ASCII_PROBE.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static final byte[] LIGHT_LAYOUT = PHONE_LAYOUT.getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] DARK_LAYOUT = (PHONE_LAYOUT + ALLOW_DARKENING).getBytes(StandardCharsets.US_ASCII);
+
+    /** Adds PHONE_LAYOUT after the opening head tag, falling back to the end of the preamble. */
+    static InputStream withPhoneLayout(byte[] html, String charsetName, boolean dark) {
+        Charset charset;
+        try {
+            charset = Charset.forName(charsetName);
+        } catch (IllegalArgumentException e) {
+            return new ByteArrayInputStream(html); // Let WebView handle unsupported encodings.
+        }
+        if (asciiCompatible(charset)) {
+            // ISO-8859-1 maps each byte to one char, so match offsets are byte offsets and the page's own bytes,
+            // even malformed ones, pass through untouched. The injected markup is ASCII.
+            int length = Math.min(html.length, 2048);
+            int at;
+            while (true) {
+                Matcher opening = HTML_START.matcher(new String(html, 0, length, StandardCharsets.ISO_8859_1));
+                at = opening.lookingAt() ? opening.end() : 0;
+                if (length == html.length || !opening.hitEnd()) break;
+                length = Math.min(length * 2, html.length);
+            }
+            ByteArrayInputStream before = new ByteArrayInputStream(html, 0, at);
+            ByteArrayInputStream layout = new ByteArrayInputStream(dark ? DARK_LAYOUT : LIGHT_LAYOUT);
+            ByteArrayInputStream after = new ByteArrayInputStream(html, at, html.length - at);
+            // WebView sizes the response from available(); SequenceInputStream normally reports
+            // only the first segment. The two page segments refer to the same JNI byte array.
+            return new SequenceInputStream(before, new SequenceInputStream(layout, after)) {
+                @Override public int available() {
+                    return before.available() + layout.available() + after.available();
+                }
+            };
+        }
+        try {
+            String extra = dark ? ALLOW_DARKENING : "";
+            CharBuffer page = charset.newDecoder().decode(ByteBuffer.wrap(html));
+            Matcher opening = HTML_START.matcher(page);
+            int at = opening.lookingAt() ? opening.end() : 0;
+            StringBuilder updated = new StringBuilder(page.length() + PHONE_LAYOUT.length() + extra.length());
+            updated.append(page, 0, at).append(PHONE_LAYOUT).append(extra).append(page, at, page.length());
+            ByteBuffer encoded = charset.newEncoder().encode(CharBuffer.wrap(updated));
+            byte[] result = new byte[encoded.remaining()];
+            encoded.get(result);
+            return new ByteArrayInputStream(result);
+        } catch (CharacterCodingException e) {
+            // Malformed input in a multi-byte-unit encoding such as UTF-16: leave the bytes for WebView.
+            return new ByteArrayInputStream(html);
+        }
     }
 
     /** Lets requests and searches read the archive on several threads while close() waits for them to finish. */
@@ -122,30 +201,68 @@ public final class ZimWebClient extends WebViewClient {
         return "https://" + HOST + "/" + Uri.encode(path, "/");
     }
 
+    /** Some captures index a query as part of the name; other pages only add a cache-buster. */
+    static String resolveEntry(String path, String encodedQuery, String query, java.util.function.Predicate<String> exists) {
+        if (encodedQuery != null) {
+            String raw = path + "?" + encodedQuery;
+            if (exists.test(raw)) return raw;
+            String decoded = path + "?" + query;
+            if (!raw.equals(decoded) && exists.test(decoded)) return decoded;
+        }
+        return exists.test(path) ? path : null;
+    }
+
+    private static String entryPath(Archive archive, Uri url) {
+        String path = url.getPath();
+        if (path == null || path.length() < 2) return null;
+        return resolveEntry(path.substring(1), url.getEncodedQuery(), url.getQuery(), archive::hasEntryByPath);
+    }
+
+    String entryPath(Uri url) throws Exception {
+        return read(a -> entryPath(a, url), null);
+    }
+
     @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
         Uri u = req.getUrl();
         if (!"https".equals(u.getScheme()) || !HOST.equals(u.getHost())) return blocked();
-        String path = u.getPath(); // already percent-decoded; query and fragment are not part of it
-        if (path == null || path.length() < 2) return notFound();
-        final String entry = path.substring(1);
         try {
             WebResourceResponse r = read(a -> {
-                if (!a.hasEntryByPath(entry)) return null;
+                String entry = entryPath(a, u);
+                if (entry == null) return null;
                 Item item = a.getEntryByPath(entry).getItem(true);
                 String mime = item.getMimetype();
-                String type = mime, charset = null;
                 int semi = mime.indexOf(';');
-                if (semi >= 0) type = mime.substring(0, semi).trim();
-                if (type.startsWith("text/") || type.endsWith("javascript") || type.endsWith("json")) charset = "utf-8";
-                byte[] data = item.getData().getData();
-                if ("text/html".equals(type)) data = withPhoneLayout(data, darkPages ? ALLOW_DARKENING : "");
-                return new WebResourceResponse(type, charset, new ByteArrayInputStream(data));
+                String type = (semi < 0 ? mime : mime.substring(0, semi)).trim().toLowerCase(Locale.ROOT);
+                String charset = responseCharset(mime, type);
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-store");
+                if ("text/html".equals(type)) {
+                    byte[] data = ZimEntryData.readBuffered(item, item.getSize());
+                    return new WebResourceResponse(type, charset, 200, "OK", headers,
+                            withPhoneLayout(data, charset, darkPages));
+                }
+                long size = item.getSize();
+                headers.put("Accept-Ranges", "bytes");
+                for (Map.Entry<String, String> header : req.getRequestHeaders().entrySet()) {
+                    if (!"Range".equalsIgnoreCase(header.getKey())) continue;
+                    ByteRange range = ByteRange.parse(header.getValue(), size);
+                    if (range == null) {
+                        headers.put("Content-Range", "bytes */" + size);
+                        return new WebResourceResponse(type, charset, 416, "Range Not Satisfiable", headers,
+                                new ByteArrayInputStream(new byte[0]));
+                    }
+                    // Unlike the map fetch shim, native media requests retain their Range header.
+                    // WebView sizes the stream with available() and applies the start offset itself.
+                    headers.put("Content-Range", range.contentRange(size));
+                    InputStream body = ZimEntryData.openPrefix(item, range.end + 1);
+                    return new WebResourceResponse(type, charset, 206, "Partial Content", headers, body);
+                }
+                return new WebResourceResponse(type, charset, 200, "OK", headers, ZimEntryData.open(item));
             }, null);
-            if (r == null) return notFound();
-            Map<String, String> h = new HashMap<>();
-            h.put("Cache-Control", "no-store");
-            r.setResponseHeaders(h);
-            return r;
+            return r == null ? notFound() : r;
+        } catch (ZimEntryData.TooLargeException e) {
+            return new WebResourceResponse("text/plain", "utf-8", 413, "Content Too Large", null,
+                    new ByteArrayInputStream(e.getMessage().getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
             return notFound();
         }
@@ -158,11 +275,13 @@ public final class ZimWebClient extends WebViewClient {
     @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
         // Stay inside the archive; ignore links to anywhere else.
         if (!HOST.equals(req.getUrl().getHost())) return true;
-        String path = req.getUrl().getPath();
-        if (onPdf != null && path != null && path.length() > 1) {
+        if (onPdf != null) {
             try {
-                String p = path.substring(1);
-                if (Boolean.TRUE.equals(read(a -> isPdf(a, p), false))) {
+                String p = read(a -> {
+                    String path = entryPath(a, req.getUrl());
+                    return path != null && isPdf(a, path) ? path : null;
+                }, null);
+                if (p != null) {
                     onPdf.accept(p);
                     return true;
                 }

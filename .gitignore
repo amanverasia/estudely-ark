@@ -1,5 +1,6 @@
-# Large or local-only: downloads, built packs, test data, tools
-release/
+# Large or local-only: downloads, built packs, test data, tools (committed torrent parameter metadata stays tracked)
+release/*
+!release/*.torrent.json
 prototype/
 tools/
 .ci-key/
@@ -13,6 +14,9 @@ __pycache__/
 # The Android app ships the v1.0 torrent as an asset.
 !android/app/src/main/assets/*.torrent
 
+# The site serves the verified v1.0 release torrent.
+!site/public/Estudely-Ark-v1.0-2026-11.torrent
+
 # Android release signing (kept by the maintainer, never committed)
 *.jks
 *.keystore
@@ -23,9 +27,24 @@ ark-release.properties
 
 # Machine-specific helper settings
 scripts/local.env
+scripts/seed-local.env
 
 # Design mockup archives (the unpacked folders are kept)
 design/*.zip
 # Google Cloud service-account keys (Play upload key lives in ~/.estudely)
 *service-account*.json
 *-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+
+# Android and Gradle local files
+/android/.gradle/
+/android/**/build/
+/android/local.properties
+/android/**/.cxx/
+/android/**/captures/
+/android/.kotlin/
+
+# Android Studio and IntelliJ project files
+/.idea/
+/android/**/.idea/
+/*.iml
+/android/**/*.iml

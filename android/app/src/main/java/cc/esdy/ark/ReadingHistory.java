@@ -38,6 +38,10 @@ final class ReadingHistory {
         return c.getApplicationContext().getSharedPreferences("library", Context.MODE_PRIVATE);
     }
 
+    static synchronized void clear(Context c) {
+        prefs(c).edit().remove("reading.history").apply();
+    }
+
     /** Moves this archive to the front and remembers the article on screen. */
     static synchronized void record(Context c, String archivePath, String archiveTitle, String entryPath, String title) {
         if (archivePath == null || entryPath == null || entryPath.isEmpty()) return;
@@ -56,12 +60,6 @@ final class ReadingHistory {
             if (new File(e.archivePath).isFile()) out.add(e);
         }
         return out;
-    }
-
-    /** Cheap change token for the bookshelf: changes whenever an article is recorded. */
-    static synchronized String key(Context c) {
-        List<Entry> all = decode(prefs(c).getString("reading.history", ""));
-        return all.isEmpty() ? "" : all.get(0).updatedAt + "|" + all.size();
     }
 
     /** The last article read in this archive, or null. */

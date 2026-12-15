@@ -22,8 +22,13 @@ libtorrent4j: Java bindings for libtorrent. MIT licence.
   libtorrent (Arvid Norberg): BSD 3-Clause. https://libtorrent.org
   Boost: Boost Software License 1.0. OpenSSL: Apache-2.0.
 
-Bouncy Castle: Ed25519 signature checking. Bouncy Castle licence (MIT-style).
+Bouncy Castle: Ed25519 signature checking and PDF support. Bouncy Castle licence (MIT-style).
   https://www.bouncycastle.org
+
+PdfBox-Android (Tom Roush), based on Apache PDFBox: PDF outlines and selectable
+  page text. Apache License 2.0. https://github.com/TomRoush/PdfBox-Android
+  Includes Liberation Sans under the SIL Open Font License 1.1.
+  See the PDF notices and licence texts below.
 
 The offline map viewer is part of the library you download, not the app. It uses
 MapLibre GL JS (BSD 3-Clause), PMTiles (BSD 3-Clause) and Protomaps basemaps (BSD 3-Clause),

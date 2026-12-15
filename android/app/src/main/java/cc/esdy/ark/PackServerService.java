@@ -33,7 +33,7 @@ import java.util.Set;
 
 /**
  * Runs the {@link PackServer} and its NSD advertisement while the user shares the library with another
- * phone. Foreground service with a Stop action; stops after ten minutes without a request.
+ * phone. Foreground service with a Stop action and a ten-minute timeout between requests.
  */
 public class PackServerService extends Service {
     static final String CHANNEL = "sharing";
@@ -49,12 +49,14 @@ public class PackServerService extends Service {
     private static volatile int port = -1;
 
     private PackServer server;
+    private Thread startup;
+    private boolean destroyed;
     private NsdDiscovery nsd;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable idleCheck = new Runnable() {
         @Override public void run() {
             if (!running || server == null) return;
-            if (server.idleMillis() > IDLE_LIMIT) {
+            if (server.beginIdleShutdown(IDLE_LIMIT)) {
                 stopSelf();
                 return;
             }
@@ -135,14 +137,14 @@ public class PackServerService extends Service {
     }
 
     private Notification note(String text) {
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = NotificationIntents.openMainActivity(this);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, PackServerService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
-                .setContentTitle("Estudely Ark")
+                .setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
+                .addAction(new Notification.Action.Builder(null, getString(R.string.stop), stop).build())
                 .setOngoing(true)
                 .build();
     }
@@ -153,67 +155,116 @@ public class PackServerService extends Service {
             return START_NOT_STICKY;
         }
         getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Sharing", NotificationManager.IMPORTANCE_LOW));
-        if (intent == null || running) return START_NOT_STICKY;
+                new NotificationChannel(CHANNEL, getString(R.string.sharing), NotificationManager.IMPORTANCE_LOW));
+        if (Build.VERSION.SDK_INT >= 29)
+            startForeground(NOTIFICATION_ID, note(getString(R.string.start_share)), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        else startForeground(NOTIFICATION_ID, note(getString(R.string.start_share)));
+        if (running) return START_NOT_STICKY;
+        if (intent == null) {
+            stopSelfResult(startId);
+            return START_NOT_STICKY;
+        }
         ArrayList<String> ids = intent.getStringArrayListExtra(EXTRA_IDS);
         String givenCode = intent.getStringExtra(EXTRA_CODE);
         if (ids == null || givenCode == null) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (Build.VERSION.SDK_INT >= 29)
-            startForeground(NOTIFICATION_ID, note("Starting sharing"), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        else startForeground(NOTIFICATION_ID, note("Starting sharing"));
         LibraryEngine engine = LibraryEngine.get(this);
         try {
-            if (!engine.importAllowed()) throw new IOException("Finish downloads, imports or library moves first");
+            // Reserve sharing under the same lock used to move the library or remove a subject.
+            synchronized (engine) {
+                if (!engine.importAllowed()) {
+                    android.widget.Toast.makeText(this,
+                            getString(R.string.pause_to_share),
+                            android.widget.Toast.LENGTH_LONG).show();
+                    stopSelf();
+                    return START_NOT_STICKY;
+                }
+                running = true;
+            }
+            startup = new Thread(() -> prepare(engine, ids, givenCode), "ark-share-start");
+            startup.start();
+        } catch (RuntimeException e) {
+            failed(e);
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void prepare(LibraryEngine engine, List<String> ids, String givenCode) {
+        try {
             Map<String, File> files = sharedFiles(engine, new HashSet<>(ids));
+            if (Thread.currentThread().isInterrupted()) return;
             if (files.isEmpty()) throw new IOException("No saved subjects to share");
-            byte[] manifest = read(new File(engine.packDir(), "MANIFEST.tsv"));
-            byte[] signature = read(new File(engine.packDir(), "MANIFEST.tsv.sig"));
-            server = new PackServer(8080, files, manifest, signature, givenCode);
+            byte[] manifest = read(new File(engine.packDir(), "MANIFEST.tsv"), PackImport.MAX_MANIFEST_BYTES);
+            byte[] signature = read(new File(engine.packDir(), "MANIFEST.tsv.sig"), PackImport.MAX_SIG_BYTES);
+            List<LocalAddress.Candidate> found = LocalAddress.choose(candidates(this));
+            if (Thread.currentThread().isInterrupted()) return;
+            PackServer opened = new PackServer(AppSettings.sharingPort(this), files, manifest, signature, givenCode);
+            // Stop can arrive before the main-thread callback. Give onDestroy
+            // ownership of the socket before posting, or close it ourselves.
+            synchronized (this) {
+                if (destroyed) { opened.close(); return; }
+                server = opened;
+                handler.post(() -> announce(givenCode, found));
+            }
+        } catch (Exception e) {
+            handler.post(() -> { if (!destroyed) failed(e); });
+        }
+    }
+
+    private void announce(String givenCode, List<LocalAddress.Candidate> found) {
+        try {
             code = givenCode;
             port = server.port();
             nsd = new NsdDiscovery(this);
             nsd.register("Estudely Ark (" + Build.MODEL + ")", server.port());
-            running = true;
-            List<LocalAddress.Candidate> found = addresses(this);
             getSystemService(NotificationManager.class).notify(NOTIFICATION_ID,
-                    note(found.isEmpty() ? "Sharing. Connect to Wi-Fi or turn on the hotspot" : "Sharing at " + url(found.get(0))));
+                    note(found.isEmpty() ? getString(R.string.wifi_to_share) : getString(R.string.share_address, url(found.get(0)))));
             handler.postDelayed(idleCheck, 30_000);
-        } catch (Exception e) {
-            android.util.Log.w("EstudelyArk", "share: could not start", e);
-            port = -1;
-            stopSelf();
+        } catch (RuntimeException e) {
+            failed(e);
         }
-        return START_NOT_STICKY;
+    }
+
+    private void failed(Exception e) {
+        android.util.Log.w("EstudelyArk", "share: could not start", e);
+        if (e instanceof java.net.BindException)
+            android.widget.Toast.makeText(this, R.string.port_error, android.widget.Toast.LENGTH_LONG).show();
+        port = -1;
+        stopSelf();
     }
 
     /** The verified files of the chosen subjects, keyed by pack-relative path. */
     private static Map<String, File> sharedFiles(LibraryEngine engine, Set<String> chosen) {
         Map<String, File> out = new LinkedHashMap<>();
-        Set<String> verified = engine.verified();
-        for (ModuleCatalog.Module m : engine.catalog.modules) {
-            if (!chosen.contains(m.id) || !verified.contains(m.id)) continue;
-            for (int i = 0; i < engine.ti.files().numFiles(); i++) {
-                if (engine.ti.files().padFileAt(i)) continue;
-                String rel = engine.rel(i);
-                if (rel == null || !m.contains(rel)) continue;
-                File f = new File(engine.storageRoot(), engine.ti.files().filePath(i));
-                if (f.isFile()) out.put(rel, f);
-            }
+        chosen.retainAll(engine.verified());
+        File pack = engine.packDir();
+        for (String rel : engine.torrentIndex().keySet()) {
+            if (Thread.currentThread().isInterrupted()) break;
+            ModuleCatalog.Module m = engine.catalog.find(ModuleCatalog.folderOf(rel));
+            if (m == null || !chosen.contains(m.id)) continue;
+            File f = new File(pack, rel);
+            if (f.isFile()) out.put(rel, f);
         }
         return out;
     }
 
-    private static byte[] read(File f) throws IOException {
+    private static byte[] read(File f, int limit) throws IOException {
         try (java.io.InputStream in = new java.io.FileInputStream(f)) {
-            return LibraryEngine.readAll(in);
+            return BoundedInput.read(in, f.getName(), limit);
         }
     }
 
+    @Override public void onTimeout(int startId, int fgsType) {
+        stopSelf();
+    }
+
     @Override public void onDestroy() {
-        running = false;
+        synchronized (this) {
+            destroyed = true;
+            if (startup != null) startup.interrupt();
+        }
         port = -1;
         code = "";
         handler.removeCallbacksAndMessages(null);
@@ -223,6 +274,7 @@ public class PackServerService extends Service {
         }
         if (server != null) server.close();
         server = null;
+        running = false;
         super.onDestroy();
     }
 }

@@ -15,7 +15,7 @@ val building = gradle.startParameter.taskNames.joinToString(" ")
 val releaseBuild = building.contains("Release", ignoreCase = true)
 
 // Version codes: base * 10 + ABI (1 armeabi-v7a, 2 arm64-v8a, 3 x86_64; 0 universal and debug).
-val baseVersionCode = 231
+val baseVersionCode = 240
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 3)
 
 android {
@@ -25,8 +25,9 @@ android {
         applicationId = "cc.esdy.ark"
         minSdk = 26
         targetSdk = 36
+        testInstrumentationRunner = "cc.esdy.ark.ArkInstrumentation"
         versionCode = baseVersionCode * 10
-        versionName = "2.3.1"
+        versionName = "2.4"
     }
     signingConfigs {
         if (signingProps.getProperty("storeFile") != null) create("release") {
@@ -43,7 +44,8 @@ android {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // phones and the x86_64 emulator; quicker builds
         }
         release {
-            isMinifyEnabled = false // libkiwix and libtorrent4j call into Java over JNI; no R8 keep rules yet
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -56,7 +58,14 @@ android {
         }
     }
     // libkiwix also ships 32-bit x86; libtorrent4j doesn't, so that ABI could never run. Leave it out.
-    packaging { jniLibs { excludes += "lib/x86/**" } }
+    packaging {
+        jniLibs { excludes += "lib/x86/**" }
+        resources {
+            // The three Bouncy Castle artifacts contain the same licence and JVM-only OSGi metadata.
+            pickFirsts += "META-INF/LICENSE.md"
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
     // Calls newer than minSdk crashed 2.0/2.0.1 at launch on Android 8-12. Make that a release-build error.
     lint { fatal += "NewApi"; checkReleaseBuilds = true }
     buildFeatures { buildConfig = true }
@@ -78,6 +87,9 @@ androidComponents {
 
 dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+    // Use a single BC version throughout, rather than the port's older jdk15to18 jars.
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.86")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0") { isTransitive = false }
     implementation("org.kiwix:libkiwix:2.7.0")
     implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
     implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")

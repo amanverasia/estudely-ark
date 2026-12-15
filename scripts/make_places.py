@@ -7,9 +7,14 @@ Keeps populated places plus a few landmark types people search for (hospitals, c
 railway/bus stations, airports). Output: one line per place, most important first:
   name <TAB> lat <TAB> lon <TAB> state <TAB> kind <TAB> zoom
 """
-import sys
+import argparse
 
-src, admin1, out = sys.argv[1], sys.argv[2], sys.argv[3]
+parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+parser.add_argument("src", help="GeoNames input")
+parser.add_argument("admin1", help="GeoNames admin1CodesASCII.txt")
+parser.add_argument("out", help="output places.tsv")
+args = parser.parse_args()
+src, admin1, out = args.src, args.admin1, args.out
 states = {}
 for line in open(admin1, encoding="utf-8"):
     c = line.rstrip("\n").split("\t")

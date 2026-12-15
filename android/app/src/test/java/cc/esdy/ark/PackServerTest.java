@@ -2,6 +2,7 @@ package cc.esdy.ark;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.BufferedInputStream;
@@ -10,6 +11,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +22,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import org.junit.After;
@@ -124,6 +127,47 @@ public class PackServerTest {
         assertArrayEquals(bigBytes, big.body);
     }
 
+    @Test public void closeInterruptsAnIncompleteRequestWithoutWaitingForReadTimeout() throws Exception {
+        try (Socket client = new Socket("127.0.0.1", server.port())) {
+            client.setSoTimeout(2000);
+            client.getOutputStream().write("GET / HTTP/1.1\r\n".getBytes(StandardCharsets.US_ASCII));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            // The open request prevents idle shutdown while the server waits for headers.
+            while (!server.hasActiveRequest() && System.nanoTime() < deadline) Thread.sleep(5);
+            assertTrue(server.hasActiveRequest());
+            server.close();
+            assertEquals(-1, client.getInputStream().read());
+        }
+    }
+
+    @Test public void idleShutdownWaitsForStreamingRequestToEnd() throws Exception {
+        // A sparse response larger than the socket buffers keeps the write in progress.
+        try (RandomAccessFile large = new RandomAccessFile(root.resolve("media/big.bin").toFile(), "rw")) {
+            large.setLength(64L * 1024 * 1024);
+        }
+        try (Socket socket = new Socket()) {
+            socket.setReceiveBufferSize(4096);
+            socket.connect(new InetSocketAddress("127.0.0.1", server.port()), 5_000);
+            socket.setSoTimeout(5_000);
+            socket.getOutputStream().write(("GET /s/" + server.token() + "/media/big.bin HTTP/1.1\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            InputStream in = new BufferedInputStream(socket.getInputStream());
+            String statusLine = readLine(in);
+            assertTrue("expected a successful response", statusLine != null && statusLine.startsWith("HTTP/1.1 200 "));
+            while (readLine(in) != null) { }
+            assertEquals(bigBytes[0] & 0xff, in.read());
+            assertFalse("idle shutdown interrupted a file response", server.beginIdleShutdown(0));
+            socket.setSoLinger(true, 0); // Abort the transfer so the blocked writer exits.
+        }
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            if (server.beginIdleShutdown(0)) return;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("idle shutdown remained blocked after the client disconnected");
+    }
+
     @Test public void rangeGivesPartialContent() throws Exception {
         int start = 1234, end = 5678;
         Response response = request("GET", "/s/" + server.token() + "/media/big.bin",
@@ -142,6 +186,24 @@ public class PackServerTest {
         assertEquals("bytes " + (smallBytes.length - tail) + "-" + (smallBytes.length - 1) + "/" + smallBytes.length,
                 response.headers.get("content-range"));
         assertArrayEquals(Arrays.copyOfRange(smallBytes, smallBytes.length - tail, smallBytes.length), response.body);
+    }
+
+    @Test public void metadataIsAlwaysWholeAndDoesNotAdvertiseSeeking() throws Exception {
+        Response response = request("GET", "/s/" + server.token() + "/MANIFEST.tsv",
+                Map.of("Range", "bytes=2-4"), null);
+        assertEquals(200, response.status);
+        assertEquals("none", response.headers.get("accept-ranges"));
+        assertArrayEquals(manifest, response.body);
+    }
+
+    @Test public void badRangesReportTheActualResourceLength() throws Exception {
+        for (String range : new String[]{"bytes=1", "bytes=-", "bytes=9-2", "bytes=1000-", "bytes=1-2,3-4"}) {
+            Response response = request("GET", "/s/" + server.token() + "/small.txt",
+                    Map.of("Range", range), null);
+            assertEquals(416, response.status);
+            assertEquals("bytes */" + smallBytes.length, response.headers.get("content-range"));
+            assertEquals(0, response.body.length);
+        }
     }
 
     @Test public void unsharedAndTraversalPathsAreNotFound() throws Exception {

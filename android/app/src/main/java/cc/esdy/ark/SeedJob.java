@@ -6,28 +6,25 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.os.SystemClock;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Shares (seeds) the downloaded modules in short sessions, only on unmetered Wi-Fi while charging.
  * Android starts it when both hold and stops it (onStopJob) as soon as either goes away.
- * A download always wins: DownloadService asks a running session to stop and waits for it.
+ * A download always wins: TorrentWork wakes this job and queues the download behind its cleanup.
  */
 public class SeedJob extends JobService {
     static final int ID = 7;
-    static final long SESSION_MS = 9 * 60_000L; // jobs get about 10 minutes
-    private static volatile boolean active, stopRequested;
+    private volatile JobParameters current;
 
-    public static boolean isActive() { return active; }
-
-    /** Asks a running session to end and waits up to 15 s for it. */
-    public static void stopAndWait() {
-        stopRequested = true;
-        for (int i = 0; i < 150 && active; i++) try { Thread.sleep(100); } catch (InterruptedException e) { return; }
-    }
+    public static boolean isActive() { return TorrentWork.shared.isSeeding(); }
 
     public static void schedule(Context c, boolean on) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
-        if (!on) { js.cancel(ID); return; }
+        if (!on) { TorrentWork.shared.stopSeeding(); js.cancel(ID); return; }
         js.schedule(new JobInfo.Builder(ID, new ComponentName(c, SeedJob.class))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
                 .setRequiresCharging(true)
@@ -38,45 +35,52 @@ public class SeedJob extends JobService {
 
     @Override public boolean onStartJob(JobParameters p) {
         LibraryEngine e = LibraryEngine.get(this);
-        String skip = !e.sharingOn() ? "switched off" : e.pausedByUser() ? "downloads paused by you"
-                : e.isMoving() ? "library move in progress" : !e.storageAvailable() ? "library storage unavailable"
-                : DownloadService.isRunning() || e.isRunning() ? "busy"
-                : e.verified().isEmpty() ? "nothing downloaded" : !conditionsHold(this) ? "not charging on Wi-Fi" : null;
-        if (skip != null) { android.util.Log.i("EstudelyArk", "Sharing skipped: " + skip); return false; }
-        active = true;
-        stopRequested = false;
-        new Thread(() -> {
-            try {
-                e.start();
-                e.log("Sharing on Wi-Fi while charging");
-                long end = System.currentTimeMillis() + SESSION_MS;
-                while (!stopRequested && System.currentTimeMillis() < end) {
-                    Thread.sleep(5000);
-                    if (!conditionsHold(this)) { e.log("Charger or Wi-Fi gone; sharing stopped"); break; }
-                    if (e.status() == null) break;
-                }
-                e.recordUpload();
-            } catch (Exception ex) {
-                e.log("Sharing stopped: " + ex);
-            } finally {
-                e.stop();
-                active = false;
-                jobFinished(p, false);
+        synchronized (e) {
+            String skip = !e.sharingOn() ? "switched off" : e.pausedByUser() ? "downloads paused by you"
+                    : e.isMoving() ? "library move in progress" : !e.storageAvailable() ? "library storage unavailable"
+                    : isActive() || DownloadService.isRunning() || PackServerService.isRunning()
+                            || ImportService.isRunning() || e.isRunning() || e.isRechecking() ? "busy"
+                    : e.verified().isEmpty() ? "nothing downloaded" : !conditionsHold(this) ? "outside sharing conditions" : null;
+            if (skip != null) { android.util.Log.i("EstudelyArk", "Sharing skipped: " + skip); return false; }
+            current = p;
+            if (TorrentWork.shared.trySeed(stop -> share(e, p, stop))) return true;
+            current = null;
+            return false;
+        }
+    }
+
+    private void share(LibraryEngine e, JobParameters p, CountDownLatch stop) {
+        try {
+            if (stop.getCount() == 0 || !e.sharingOn() || e.pausedByUser() || !conditionsHold(this)) return;
+            e.startSharing();
+            if (e.status() == null) return;
+            e.log("Sharing on Wi-Fi while charging");
+            long end = SystemClock.elapsedRealtime() + AppSettings.Limit.SEED_MINUTES.get(this) * 60_000L;
+            while (SystemClock.elapsedRealtime() < end && !stop.await(5, TimeUnit.SECONDS)) {
+                if (!conditionsHold(this)) { e.log("Sharing conditions changed; sharing stopped"); break; }
+                if (e.status() == null || !e.sharingOn() || e.pausedByUser()) break;
             }
-        }, "seed").start();
-        return true;
+        } catch (Exception ex) {
+            e.log("Sharing stopped: " + ex);
+        } finally {
+            try {
+                e.stop();
+            } finally {
+                if (current == p) jobFinished(p, false);
+            }
+        }
     }
 
     /** Our own check as well as the scheduler's: charging, and on an unmetered network. */
     static boolean conditionsHold(Context c) {
         android.os.BatteryManager bm = c.getSystemService(android.os.BatteryManager.class);
-        android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
-        android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
-        return bm.isCharging() && nc != null && nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+        return bm.isCharging() && LibraryEngine.network(c) == DownloadNetwork.UNMETERED
+                && AppSettings.inSeedWindow(AppSettings.Limit.SEED_WINDOW.get(c), java.time.LocalTime.now().getHour());
     }
 
     @Override public boolean onStopJob(JobParameters p) {
-        stopRequested = true; // Wi-Fi or charger gone, or Android's time limit
+        current = null;
+        TorrentWork.shared.stopSeeding();
         return false;         // the periodic schedule brings it back
     }
 }

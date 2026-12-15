@@ -1,5 +1,7 @@
 package cc.esdy.ark;
 
+import cc.esdy.ark.ui.ArkUi;
+
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -31,14 +33,14 @@ public class AboutActivity extends ArkActivity {
         boolean licences = getIntent().getBooleanExtra("licences", false);
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
-        MainActivity.edgeToEdge(this, root);
+        ArkUi.edgeToEdge(root);
         LinearLayout toolbar = ui.row();
-        toolbar.setPadding(ui.dp(8), ui.dp(3), ui.dp(22), ui.dp(3));
-        toolbar.addView(ui.iconButton("back", "Back", v -> finish()));
-        String title = licences ? "Licences and credits" : "About Estudely Ark";
+        toolbar.setPaddingRelative(ui.dp(8), ui.dp(3), ui.dp(22), ui.dp(3));
+        toolbar.addView(ui.iconButton("back", getString(R.string.back), v -> finish()));
+        String title = licences ? getString(R.string.licences) : getString(R.string.about);
         setTitle(title);
-        TextView heading = ui.text(title, 16, ui.ink, true);
-        heading.setPadding(ui.dp(4), 0, 0, 0);
+        TextView heading = ui.heading(title, 16);
+        heading.setPaddingRelative(ui.dp(4), 0, 0, 0);
         toolbar.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(toolbar);
         root.addView(ui.divider());
@@ -52,28 +54,28 @@ public class AboutActivity extends ArkActivity {
     }
 
     private void buildAbout() {
-        add(ui.text("A free, offline library for India. Download the subjects you want once, then read them without internet.", 14, ui.ink, false), 0);
-        add(ui.text("Version " + BuildConfig.VERSION_NAME + " (" + installedVersionCode() + ")", 13, ui.muted, false), 14);
+        add(ui.text(getString(R.string.about_intro), 14, ui.ink, false), 0);
+        add(ui.text(getString(R.string.installed_version, BuildConfig.VERSION_NAME, installedVersionCode()), 13, ui.muted, false), 14);
 
-        add(ui.text("Signed by", 14, ui.ink, true), 24);
+        add(ui.heading(getString(R.string.signed_by), 14), 24);
         TextView cert = ui.text(certificateSha256(), 12, ui.muted, false);
         cert.setTypeface(Typeface.MONOSPACE);
         cert.setTextIsSelectable(true);
         add(cert, 6);
-        add(ui.text("Official copies show this SHA-256 certificate fingerprint, the same one published on " + SITE.replace("https://", "") + ".", 12, ui.muted, false), 6);
+        add(ui.text(getString(R.string.certificate, SITE.replace("https://", "")), 12, ui.muted, false), 6);
 
-        add(ui.button("Licences and credits", false, v -> startActivity(new Intent(this, AboutActivity.class).putExtra("licences", true))), 24);
-        add(ui.button("Privacy policy", false, v -> open(SITE + "/privacy")), 10);
-        add(ui.button("Source code", false, v -> open(SOURCE)), 10);
-        add(ui.button("Report a problem", false, v -> open(SOURCE + "/issues")), 10);
-        add(ui.text("The app is free software under the GNU GPL, version 3 or later, and comes with no warranty. "
-                + "The library's content is made by others and keeps its own licences; some of it may only be shared for free.", 12, ui.muted, false), 22);
+        add(ui.button(getString(R.string.licences), false, v -> startActivity(new Intent(this, AboutActivity.class).putExtra("licences", true))), 24);
+        add(ui.button(getString(R.string.privacy), false, v -> open(SITE + "/privacy")), 10);
+        add(ui.button(getString(R.string.source_code), false, v -> open(SOURCE)), 10);
+        add(ui.button(getString(R.string.report), false, v -> open(SOURCE + "/issues")), 10);
+        add(ui.text(getString(R.string.about_licence), 12, ui.muted, false), 22);
     }
 
     private void buildLicences() {
-        add(ui.text("Software", 15, ui.ink, true), 0);
+        add(ui.heading(getString(R.string.software), 15), 0);
         add(monospace(readAsset("notices.txt")), 8);
-        add(ui.text("Library content", 15, ui.ink, true), 24);
+        add(monospace(readAsset("pdf-notices.txt")), 8);
+        add(ui.heading(getString(R.string.library_content), 15), 24);
         add(monospace(readAsset("credits.txt")), 8);
     }
 
@@ -97,7 +99,7 @@ public class AboutActivity extends ArkActivity {
 
     private String readAsset(String name) {
         try (InputStream in = getAssets().open(name)) { return new String(LibraryEngine.readAll(in), StandardCharsets.UTF_8); }
-        catch (Exception e) { return "(" + name + " could not be read)"; }
+        catch (Exception e) { return getString(R.string.unreadable, name); }
     }
 
     /** Version code of this installed APK (reflects ABI-specific splits such as 2132/2133). */

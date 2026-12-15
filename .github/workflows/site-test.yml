@@ -1,0 +1,38 @@
+name: Website checks
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "design/**"
+      - "release/*.torrent.json"
+      - "scripts/sync_torrent.sh"
+      - "android/app/src/main/assets/*.torrent"
+      - "android/app/src/test/resources/MANIFEST.tsv"
+      - "docs/SCOPE.md"
+      - "manifest/candidates.tsv"
+      - ".github/workflows/site-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Check download metadata and pack sizes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Recreate the ignored release copy and catch changes to tracked assets
+        run: |
+          scripts/sync_torrent.sh
+          git diff --exit-code
+          scripts/sync_torrent.sh --check
+          python3 -I site/check_pack_sizes.py
+      - name: Check JavaScript syntax
+        run: for file in site/public/*.js; do node --check "$file" || exit 1; done
+      - name: Check offline design pages and local font paths
+        run: |
+          python3 -I design/build.py
+          git diff --exit-code -- design

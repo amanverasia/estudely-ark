@@ -1,5 +1,7 @@
 package cc.esdy.ark;
 
+import android.content.Context;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -14,16 +16,20 @@ import java.util.Map;
 public final class ModuleCatalog {
     /** One pickable part of the pack. `folder` is the path inside the pack, e.g. "Core/03-Food-and-Growing". */
     public static final class Module {
-        public final String id, folder, title, description;
+        public final String id, folder;
+        private final int title, description;
         public final boolean optional;
         public long bytes;
         public int files;
 
-        Module(String folder, String title, String description, boolean optional) {
+        Module(String folder, int title, int description, boolean optional) {
             this.id = folder; this.folder = folder; this.title = title; this.description = description; this.optional = optional;
         }
 
         public boolean contains(String relPath) { return relPath.startsWith(folder + "/"); }
+        // The library engine survives locale changes. Resolve the labels in the current UI context.
+        public String title(Context context) { return title == 0 ? titleFrom(folder) : context.getString(title); }
+        public String description(Context context) { return description == 0 ? "" : context.getString(description); }
     }
 
     /** Folders never offered on a phone. */
@@ -33,23 +39,27 @@ public final class ModuleCatalog {
     /** Pack files every module needs: the signed file list. */
     public static final String[] ALWAYS = {"MANIFEST.tsv", "MANIFEST.tsv.sig"};
 
-    private static final Map<String, String[]> KNOWN = new LinkedHashMap<>();
+    private static final Map<String, int[]> KNOWN = new LinkedHashMap<>();
     static {
         // folder -> {title, description}; anything else found in the torrent gets a title from its folder name.
-        KNOWN.put("Core/01-General-Knowledge", new String[]{"General knowledge", "Simple English Wikipedia with pictures, CIA World Factbook"});
-        KNOWN.put("Core/02-Health-and-Sanitation", new String[]{"Health and sanitation", "All 16 Hesperian health books, Wikipedia Medicine, water and sanitation, nursing textbooks"});
-        KNOWN.put("Core/03-Food-and-Growing", new String[]{"Food and growing", "Food preparation and storage, gardening"});
-        KNOWN.put("Core/04-Repair-and-Practical-Skills", new String[]{"Repair and practical skills", "Appropedia, repair wiki, knots"});
-        KNOWN.put("Core/05-Maps/Desktop-Map", new String[]{"Map of India", "Every street in India, with place search. Works offline"});
-        KNOWN.put("Core/06-Education-and-Books", new String[]{"Education", "Science simulations, school textbooks, maths, physics and chemistry"});
-        KNOWN.put("Core/07-Computing-and-Documentation", new String[]{"Computing", "Programming manuals, freeCodeCamp, Arch Wiki"});
-        KNOWN.put("Extras/iFixit", new String[]{"iFixit repair guides", "Step-by-step repair guides for phones, computers and more"});
-        KNOWN.put("Extras/Energypedia", new String[]{"Energypedia", "Solar, cooking stoves and other energy know-how"});
+        KNOWN.put("Core/01-General-Knowledge", new int[]{R.string.general_title, R.string.general_detail});
+        KNOWN.put("Core/02-Health-and-Sanitation", new int[]{R.string.health_title, R.string.health_detail});
+        KNOWN.put("Core/03-Food-and-Growing", new int[]{R.string.food_title, R.string.food_detail});
+        KNOWN.put("Core/04-Repair-and-Practical-Skills", new int[]{R.string.repair_title, R.string.repair_detail});
+        KNOWN.put("Core/05-Maps/Desktop-Map", new int[]{R.string.india, R.string.map_detail});
+        KNOWN.put("Core/06-Education-and-Books", new int[]{R.string.cover_education, R.string.education_detail});
+        KNOWN.put("Core/07-Computing-and-Documentation", new int[]{R.string.short_computing, R.string.computing_detail});
+        KNOWN.put("Extras/iFixit", new int[]{R.string.ifixit_title, R.string.ifixit_detail});
+        KNOWN.put("Extras/Energypedia", new int[]{R.string.energy_title, R.string.energy_detail});
     }
 
     public final List<Module> modules;
+    private final Map<String, Module> byFolder;
 
-    private ModuleCatalog(List<Module> modules) { this.modules = Collections.unmodifiableList(modules); }
+    private ModuleCatalog(List<Module> modules, Map<String, Module> byFolder) {
+        this.modules = Collections.unmodifiableList(modules);
+        this.byFolder = Collections.unmodifiableMap(byFolder);
+    }
 
     /** Builds the catalogue from (path relative to the pack folder, size) pairs. */
     public static ModuleCatalog build(List<String> relPaths, List<Long> sizes) {
@@ -61,8 +71,8 @@ public final class ModuleCatalog {
             if (folder == null) continue; // top-level files (README, launchers, manifest)
             Module m = byFolder.get(folder);
             if (m == null) {
-                String[] k = KNOWN.get(folder);
-                m = new Module(folder, k != null ? k[0] : titleFrom(folder), k != null ? k[1] : "", folder.startsWith("Extras/"));
+                int[] k = KNOWN.get(folder);
+                m = new Module(folder, k != null ? k[0] : 0, k != null ? k[1] : 0, folder.startsWith("Extras/"));
                 byFolder.put(folder, m);
             }
             m.bytes += sizes.get(i);
@@ -73,12 +83,11 @@ public final class ModuleCatalog {
             int ka = order(a.folder), kb = order(b.folder);
             return ka != kb ? Integer.compare(ka, kb) : a.folder.compareTo(b.folder);
         });
-        return new ModuleCatalog(out);
+        return new ModuleCatalog(out, byFolder);
     }
 
     public Module find(String id) {
-        for (Module m : modules) if (m.id.equals(id)) return m;
-        return null;
+        return byFolder.get(id);
     }
 
     static boolean excluded(String rel) {
@@ -88,11 +97,11 @@ public final class ModuleCatalog {
 
     /** "Core/05-Maps/Desktop-Map/x" -> "Core/05-Maps/Desktop-Map"; "Core/03-Food/x.zim" -> "Core/03-Food"; top-level -> null. */
     static String folderOf(String rel) {
-        String[] parts = rel.split("/");
-        if (parts.length < 2) return null;
-        if (parts[0].equals("Core") && parts[1].equals("05-Maps")) return parts.length >= 4 ? "Core/05-Maps/" + parts[2] : null;
-        if (parts.length < 3) return null;
-        return parts[0] + "/" + parts[1];
+        int first = rel.indexOf('/');
+        if (first < 0) return null;
+        int end = rel.indexOf('/', first + 1);
+        if (rel.startsWith("Core/05-Maps/")) end = rel.indexOf('/', end + 1);
+        return end < 0 ? null : rel.substring(0, end);
     }
 
     private static int order(String folder) {

@@ -3,6 +3,8 @@
 
   tools/lt-venv/bin/python scripts/lt_peer.py TORRENT SAVE_DIR PORT [--only PREFIX ...] [--seconds N]
 
+Use the libtorrent environment from scripts/requirements-torrent.txt (see make_torrent.py).
+
 SAVE_DIR is the folder that contains (or will contain) the torrent's top folder.
 With --only, every other file gets priority 0 (not downloaded). Prints progress, exits when
 the wanted files are complete (or after --seconds), and lists any unwanted files that appeared on disk.
@@ -15,6 +17,13 @@ ap.add_argument("torrent"); ap.add_argument("save"); ap.add_argument("port", typ
 ap.add_argument("--only", action="append", default=[])
 ap.add_argument("--seconds", type=int, default=0, help="stay up this long (seeding); 0 = exit when complete")
 a = ap.parse_args()
+prefixes = tuple(p.rstrip("/") for p in a.only)
+if any(not p for p in prefixes):
+    ap.error("--only requires a non-empty relative path")
+
+
+def wanted_path(path):
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in prefixes)
 
 s = lt.session({
     "listen_interfaces": f"127.0.0.1:{a.port}", "enable_dht": False, "enable_lsd": False,
@@ -28,7 +37,7 @@ if a.only:
     prio = []
     for i in range(fs.num_files()):
         rel = fs.file_path(i).split("/", 1)[1] if "/" in fs.file_path(i) else fs.file_path(i)
-        prio.append(4 if any(rel.startswith(p) for p in a.only) else 0)
+        prio.append(4 if wanted_path(rel) else 0)
 p = lt.add_torrent_params()
 p.ti = ti; p.save_path = a.save
 if prio is not None:
@@ -56,7 +65,7 @@ if a.only:
     for root, _, files in os.walk(top):
         for n in files:
             rel = os.path.relpath(os.path.join(root, n), top)
-            if not any(rel.startswith(x) for x in a.only):
+            if not wanted_path(rel):
                 extra.append(rel)
     print(f"unwanted files on disk: {len(extra)}")
     for e in extra[:20]:

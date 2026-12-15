@@ -12,7 +12,9 @@
          border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 14px; max-width: calc(100% - 40px); }
   #bar a { color: #1a5fb4; }
   #err { color: #a00; }
-  #q { margin-top: 6px; width: 100%; box-sizing: border-box; font-size: 15px; padding: 6px 8px;
+  #search { display: flex; gap: 6px; margin-top: 6px; }
+  #clear { color: #1a5fb4; background: white; border: 1px solid #bbb; border-radius: 4px; cursor: pointer; }
+  #q { min-width: 0; width: 100%; box-sizing: border-box; font-size: 15px; padding: 6px 8px;
        border: 1px solid #bbb; border-radius: 4px; }
   #bar { width: 320px; }
   #results { list-style: none; margin: 4px 0 0; padding: 0; max-height: 50vh; overflow-y: auto; }
@@ -24,9 +26,10 @@
 </head>
 <body>
 <div id="bar"><a href="../../../START-HERE.html">&larr; Back</a> &middot; <strong>Offline map</strong>
-  <span id="info"></span> <span id="err"></span>
-  <input id="q" type="search" placeholder="Search a town, village, hospital, station" autocomplete="off" aria-label="Search places">
-  <div id="status"></div>
+  <span id="info"></span> <span id="err"></span> <span id="fontWarning" role="status"></span>
+  <div id="search"><input id="q" type="search" placeholder="Search a town, village, hospital, station" autocomplete="off" aria-label="Search places">
+    <button type="button" id="clear" hidden>Clear</button></div>
+  <div id="status" role="status"></div>
   <ul id="results"></ul></div>
 <div id="map"></div>
 <script src="lib/maplibre-gl.js"></script>
@@ -42,7 +45,16 @@
   var protocol = new pmtiles.Protocol();
   maplibregl.addProtocol('pmtiles', protocol.tile);
   // Fonts are packed into one file (fonts/glyphs.bin, index in fonts/glyphs.json) and read with Range requests.
-  var glyphIndex = fetch('fonts/glyphs.json').then(function (r) { return r.json(); });
+  var glyphIndex = fetch('fonts/glyphs.json').then(function (r) {
+    if (!r.ok) throw new Error('missing glyph index');
+    return r.json();
+  }).then(function (index) {
+    if (!index || !Object.keys(index).length) throw new Error('empty glyph index');
+    return index;
+  }).catch(function () {
+    document.getElementById('fontWarning').textContent = 'Map labels unavailable. Restore the Desktop-Map/fonts folder.';
+    return {};
+  });
   var empty = new ArrayBuffer(0);
   maplibregl.addProtocol('glyphs', function (params, abort) {
     var m = params.url.match(/^glyphs:\/\/(.+)\/(\d+-\d+)$/);
@@ -63,12 +75,30 @@
     });
   });
   // Tile file(s) listed in maps.json next to this page: [{"file": "...pmtiles", "name": "...", "center": [lon,lat], "zoom": n}]
-  fetch('maps.json').then(function (r) { return r.json(); }).then(function (maps) {
+  fetch('maps.json').then(function (r) {
+    if (!r.ok) throw new Error('maps.json is missing');
+    return r.json();
+  }).then(function (maps) {
+    if (!Array.isArray(maps) || !maps[0] || !maps[0].file) {
+      throw new Error('No map file is listed in maps.json. Restore the Desktop-Map folder.');
+    }
     var m = maps[0];
+    // A link with an explicit MapLibre hash takes precedence over this device's last view.
+    var viewKey = 'ark.map:' + m.file;
+    var center = m.center, zoom = m.zoom;
+    if (!location.hash) {
+      try {
+        var saved = JSON.parse(localStorage.getItem(viewKey));
+        if (Array.isArray(saved) && saved.length === 3 && saved.every(Number.isFinite)
+            && Math.abs(saved[0]) <= 180 && Math.abs(saved[1]) <= 85.1 && saved[2] >= 0 && saved[2] <= 18) {
+          center = saved.slice(0, 2); zoom = saved[2];
+        }
+      } catch (ignored) { /* Storage can be unavailable in private browsing. */ }
+    }
     var abs = function (p) { return new URL(p, location.href).href; };
     var map = new maplibregl.Map({
       container: 'map',
-      center: m.center, zoom: m.zoom, maxZoom: 18, hash: true,
+      center: center, zoom: zoom, maxZoom: 18, hash: true,
       attributionControl: { compact: true },
       style: {
         version: 8,
@@ -81,6 +111,11 @@
     });
     map.addControl(new maplibregl.NavigationControl());
     map.addControl(new maplibregl.ScaleControl());
+    map.on('moveend', function () {
+      var point = map.getCenter().wrap();
+      try { localStorage.setItem(viewKey, JSON.stringify([point.lng, point.lat, map.getZoom()])); }
+      catch (ignored) { /* The map also works without storage. */ }
+    });
     document.getElementById('info').textContent = '· ' + m.name;
     map.on('error', function (e) { err.textContent = (e.error && e.error.message) || 'map error'; });
     // A few icon names in the style are missing from the sprite set; draw a small grey dot instead.
@@ -94,42 +129,94 @@
       map.addImage(e.id, { width: s, height: s, data: d });
     });
     setupSearch(map);
-  }).catch(function (e) { err.textContent = 'Could not load maps.json: ' + e; });
+  }).catch(function (e) { err.textContent = 'Map unavailable: ' + e.message; });
 
-  // Offline place search over places.tsv (GeoNames): name, lat, lon, state, kind, zoom; most important first.
+  function norm(s) {
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\u0900-\u097f ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // Keep the worker inside the offline page. The WebView serves pack files through
+  // a custom URL handler, so fetch on the page and transfer the bytes without copying.
+  function placeWorker() {
+    var rows, offsets, names = [];
+    function index(buffer) {
+      rows = new TextDecoder().decode(buffer);
+      var count = 1;
+      for (var i = 0; i < rows.length; i++) if (rows[i] === '\n') count++;
+      offsets = new Uint32Array(count);
+      for (var start = 0; start < rows.length;) {
+        var end = rows.indexOf('\n', start);
+        if (end < 0) end = rows.length;
+        if (end > start) {
+          var tab = rows.indexOf('\t', start);
+          if (tab <= start || tab >= end) throw new Error('Invalid places.tsv');
+          offsets[names.length] = start;
+          names.push(norm(rows.slice(start, tab)));
+        }
+        start = end + 1;
+      }
+      if (!names.length) throw new Error('Empty places.tsv');
+    }
+    // Decode coordinates and labels only for the rows that will be displayed.
+    function place(i) {
+      var start = offsets[i], end = rows.indexOf('\n', start);
+      var c = rows.slice(start, end < 0 ? rows.length : end).split('\t');
+      return { n: c[0], lat: +c[1], lon: +c[2], st: c[3], kind: c[4], z: +c[5] };
+    }
+    self.onmessage = function (event) {
+      var data = event.data;
+      if (data.buffer) index(data.buffer);
+      var exact = [], prefix = [], word = [], key = data.key, boundary = ' ' + key;
+      // GeoNames rows are already sorted by importance within each match class.
+      for (var i = 0; i < names.length && exact.length < 20; i++) {
+        var name = names[i];
+        if (name === key) exact.push(i);
+        else if (prefix.length < 20 && name.startsWith(key)) prefix.push(i);
+        else if (word.length < 20 && name.includes(boundary)) word.push(i);
+      }
+      self.postMessage({ id: data.id, count: names.length, matches: exact.concat(prefix, word).slice(0, 20).map(place) });
+    };
+  }
+
   function setupSearch(map) {
     var q = document.getElementById('q'), list = document.getElementById('results'), status = document.getElementById('status');
-    var places = null, loading = null, marker = null, sel = -1, shown = [];
-    function load() {
-      if (loading) return loading;
-      status.textContent = 'Loading place names...';
-      loading = fetch('places.tsv').then(function (r) {
-        if (!r.ok) throw new Error('places.tsv not found');
-        return r.text();
-      }).then(function (t) {
-        var lines = t.split('\n'), out = [];
-        for (var i = 0; i < lines.length; i++) {
-          if (!lines[i]) continue;
-          var c = lines[i].split('\t');
-          out.push({ n: c[0], k: norm(c[0]), lat: +c[1], lon: +c[2], st: c[3], kind: c[4], z: +c[5] });
-        }
-        places = out; status.textContent = '';
-        return out;
-      }).catch(function (e) { status.textContent = 'Place search unavailable: ' + e.message; loading = null; });
-      return loading;
+    var clear = document.getElementById('clear'), marker = null, sel = -1, shown = [];
+    var worker = null, loading = false, request = 0, timer, count = 0;
+    function failed() {
+      if (worker) worker.terminate();
+      worker = null; loading = false; count = 0;
+      if (norm(q.value).length >= 2) status.textContent = 'Place search unavailable. Check places.tsv and try again.';
     }
-    function norm(s) { return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ऀ-ॿ ]/g, ' ').replace(/\s+/g, ' ').trim(); }
-    function search(text) {
-      var k = norm(text), exact = [], pre = [], mid = [];
-      if (k.length < 2 || !places) return [];
-      // List is sorted by importance; exact names first, then names starting with the text, then words inside names.
-      for (var i = 0; i < places.length && exact.length < 20; i++) {
-        var p = places[i].k;
-        if (p === k) exact.push(places[i]);
-        else if (pre.length < 20 && p.indexOf(k) === 0) pre.push(places[i]);
-        else if (mid.length < 20 && p.indexOf(' ' + k) > 0) mid.push(places[i]);
+    function search() {
+      var key = norm(q.value);
+      if (key.length < 2 || loading) return;
+      if (worker) {
+        worker.postMessage({ id: request, key: key });
+        return;
       }
-      return exact.concat(pre, mid).slice(0, 20);
+      loading = true;
+      status.textContent = 'Loading place names...';
+      fetch('places.tsv').then(function (r) {
+        if (!r.ok) throw new Error('places.tsv not found');
+        return r.arrayBuffer();
+      }).then(function (buffer) {
+        loading = false;
+        var key = norm(q.value);
+        if (key.length < 2) return;
+        clearTimeout(timer);
+        var url = URL.createObjectURL(new Blob([norm.toString(), '\n(', placeWorker.toString(), ')();'], { type: 'text/javascript' }));
+        try { worker = new Worker(url); } finally { URL.revokeObjectURL(url); }
+        worker.onerror = failed;
+        worker.onmessage = function (event) {
+          count = event.data.count;
+          if (event.data.id !== request) return;
+          shown = event.data.matches;
+          status.textContent = count.toLocaleString() + ' places loaded.' + (shown.length ? '' : ' No place found.');
+          render();
+        };
+        worker.postMessage({ id: request, key: key, buffer: buffer }, [buffer]);
+      }).catch(failed);
     }
     function render() {
       list.innerHTML = '';
@@ -142,30 +229,38 @@
         li.onclick = function () { go(p); };
         list.appendChild(li);
       });
-      if (places && norm(q.value).length >= 2 && !shown.length) status.textContent = 'No place found.';
-      else if (places) status.textContent = '';
     }
     function go(p) {
+      request++;
+      clearTimeout(timer);
       map.flyTo({ center: [p.lon, p.lat], zoom: p.z });
       if (marker) marker.remove();
       marker = new maplibregl.Marker({ color: '#c01c28' }).setLngLat([p.lon, p.lat]).addTo(map);
       list.innerHTML = ''; shown = []; sel = -1;
     }
-    var timer = null;
-    q.addEventListener('input', function () {
+    function update() {
+      request++;
       clearTimeout(timer);
-      timer = setTimeout(function () {
-        load().then(function () { shown = search(q.value); sel = -1; render(); });
-      }, 150);
-    });
+      shown = []; sel = -1; render();
+      clear.hidden = !q.value;
+      status.textContent = '';
+      if (norm(q.value).length < 2) return;
+      status.textContent = count ? 'Searching...' : 'Loading place names...';
+      timer = setTimeout(search, 150);
+    }
+    function reset() {
+      q.value = ''; update(); q.focus();
+      if (marker) { marker.remove(); marker = null; }
+    }
+    clear.addEventListener('click', reset);
+    q.addEventListener('input', update);
     q.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); reset(); return; }
       if (!shown.length) return;
       if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, shown.length - 1); render(); e.preventDefault(); }
       else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); render(); e.preventDefault(); }
       else if (e.key === 'Enter') { go(shown[sel >= 0 ? sel : 0]); e.preventDefault(); }
-      else if (e.key === 'Escape') { list.innerHTML = ''; shown = []; }
     });
-    q.addEventListener('focus', function () { load(); });
   }
 })();
 </script>

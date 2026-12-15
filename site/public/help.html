@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download and setup help — Estudely Ark</title>
+<meta name="description" content="Choose a library format, open a partial download, check the signature and fix common startup problems on Windows, Mac, Linux and Android.">
+<link rel="canonical" href="https://ark.esdy.cc/help">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/theme-init.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="brand"><a href="/"><span class="light">Estudely</span> Ark</a></div>
+  <nav class="nav" aria-label="Primary">
+    <a href="/#get">get it</a>
+    <a href="/#verify">verify</a>
+  </nav>
+  <button type="button" id="theme"><span aria-hidden="true">◐ </span>theme: system</button>
+</header>
+<main id="main" class="prose">
+  <h1 class="title">Download and setup help</h1>
+  <p class="meta">Estudely Ark · Volume 1</p>
+  <h2>Do I need the desktop pack on my phone?</h2>
+  <p>No. The <a href="/#android">Android app</a> includes its own readers. Choose a subject, or import a copy from a drive or another phone. For a computer, get the <a href="/#get">desktop pack</a>. It also includes the optional AI and separate Organic Maps files for Android navigation.</p>
+  <h2>Which folders should I keep?</h2>
+  <p>Keep the files at the top of the pack, including both manifest files, the launchers, Verify and START-HERE. Keep <code>KEYS</code> and <code>Shared-Readers</code>, then choose complete subject folders under <code>Core</code> or <code>Extras</code>. For AI, include the runner and one model. Leave the directory names intact.</p>
+  <p>The <code>.pad</code> folder is torrent padding. It contains no books. Let your torrent client manage it while seeding. You can omit it when copying the library to a drive.</p>
+  <h2>The download finished but the library won’t open.</h2>
+  <p>Start the launcher for your computer and leave its terminal window open. If the browser didn’t open, visit <a href="http://127.0.0.1:8471/START-HERE.html">the local start page</a> on that computer. If it doesn’t load, look at the terminal for a missing reader or a port already in use. Close any previous copy of the library and try again.</p>
+  <ul>
+    <li>Windows: run <code>Start-Library.bat</code>. If SmartScreen warns about the file, check its origin and the signature before deciding whether to run it.</li>
+    <li>Mac: open <code>Start-Library.command</code>. If Gatekeeper blocks it, verify the copy first, then review the alert in System Settings → Privacy &amp; Security.</li>
+    <li>Mac or Linux: if copying removed the execute permission, run <code>sh Start-Library.sh</code> from the pack folder. If the drive blocks programs, copy the pack to a local drive.</li>
+  </ul>
+  <h2>What does Verify mean by “not downloaded”?</h2>
+  <p>The signed manifest covers the whole pack. Files in subjects you skipped are expected to be absent. If you wanted those files, select the missing folders and recheck the torrent. Files marked damaged or changed need a fresh copy. An unlisted file is outside the signed list.</p>
+  <h2>How do I know the copy is genuine?</h2>
+  <p>Run <code>Verify.bat</code> on Windows or <code>sh Verify.sh</code> on Mac or Linux. Look for a good signature and compare the fingerprint with the <a href="/#verify">published key</a>. If OpenSSH is missing, the file hashes alone can only show whether files match the supplied list. Install an OpenSSH client and check again. If the signature is bad or the key differs, get a fresh copy from the project.</p>
+  <h2>How can I share offline?</h2>
+  <p>In the app, start sharing, select the saved subjects and give the pairing code to the other phone on the same Wi-Fi or hotspot. A desktop can serve the pack using <code>Start-Library.bat --share</code> or <code>sh Start-Library.sh --share</code>. Anyone on that network can open the desktop library. Use a trusted network and close the launcher when you finish.</p>
+</main>
+<footer class="footer">
+  <p><a href="/">Estudely Ark</a> · <a href="/privacy">privacy</a> · <a href="https://github.com/amanverasia/estudely-ark/issues">report a problem</a></p>
+</footer>
+<script src="/theme.js"></script>
+</body>
+</html>

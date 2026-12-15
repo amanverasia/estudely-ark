@@ -61,6 +61,24 @@ public class PackImportPlanTest {
         assertEquals(PackImport.Status.NEW, find(plans, FOOD).status);
     }
 
+    @Test public void signedPackGroupsEveryReadableFileWithoutAndroidMapOrDesktopTools() throws Exception {
+        PackImport.Manifest signed = PackImport.readAndVerify(
+                name -> getClass().getResourceAsStream("/" + name), SshSig.releaseKey());
+        List<String> paths = List.copyOf(signed.entries.keySet());
+        ModuleCatalog actual = ModuleCatalog.build(paths,
+                paths.stream().map(path -> signed.entries.get(path).bytes).collect(Collectors.toList()));
+        assertEquals(9, actual.modules.size());
+        for (ModuleCatalog.Module m : actual.modules) {
+            List<String> expected = paths.stream().filter(m::contains).collect(Collectors.toList());
+            assertEquals(expected, signed.filesFor(m).stream().map(e -> e.path).collect(Collectors.toList()));
+            assertEquals(m.bytes, signed.filesFor(m).stream().mapToLong(e -> e.bytes).sum());
+        }
+        ModuleCatalog.Module map = actual.find("Core/05-Maps/Desktop-Map");
+        assertEquals(2_642_565_472L, map.bytes);
+        assertEquals(432, signed.filesFor(actual.find("Core/02-Health-and-Sanitation")).stream()
+                .filter(e -> e.path.contains("/Hesperian/")).count());
+    }
+
     @Test public void someFilesOnThePhoneIsPartial() throws Exception {
         writeSource(GENERAL + "/a.zim", 10);
         writeSource(GENERAL + "/b.zim", 20);

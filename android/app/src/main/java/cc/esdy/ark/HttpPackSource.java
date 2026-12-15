@@ -15,6 +15,10 @@ import java.util.Map;
  * manifest, so the server is not trusted.
  */
 final class HttpPackSource implements PackImport.Source {
+    // List rows omit the hashes in the signed manifest.
+    private static final int MAX_LIST_BYTES = PackImport.MAX_MANIFEST_BYTES;
+    static final int MAX_PAIR_BYTES = 1 << 10;
+
     private final String base;
     /** Shared paths and sizes from the server's {@code list}, loaded once; one request instead of a HEAD per file. */
     private Map<String, Long> listed;
@@ -34,18 +38,21 @@ final class HttpPackSource implements PackImport.Source {
         return c;
     }
 
-    private String failure(String rel, HttpURLConnection c) throws IOException {
-        try {
-            return rel + ": HTTP " + c.getResponseCode() + " from the sharing phone";
-        } finally {
-            c.disconnect();
-        }
+    private static void requireSuccess(String rel, HttpURLConnection c) throws IOException {
+        int status = c.getResponseCode();
+        if (status != 200) throw new IOException(rel + ": HTTP " + status + " from the sharing phone");
     }
 
     @Override public InputStream open(String rel) throws IOException {
         HttpURLConnection c = request(rel, "GET");
-        if (c.getResponseCode() != 200) throw new IOException(failure(rel, c));
-        InputStream in = c.getInputStream();
+        InputStream in;
+        try {
+            requireSuccess(rel, c);
+            in = c.getInputStream();
+        } catch (IOException | RuntimeException e) {
+            c.disconnect();
+            throw e;
+        }
         return new FilterInputStream(in) {
             @Override public void close() throws IOException {
                 try {
@@ -57,6 +64,11 @@ final class HttpPackSource implements PackImport.Source {
         };
     }
 
+    /** Surfaces list errors before planning, which treats failed lookups as missing files. */
+    void loadList() throws IOException {
+        listed();
+    }
+
     /** Loads the server's file list once. A failure is remembered so an unreachable phone is not retried per file. */
     private synchronized Map<String, Long> listed() throws IOException {
         if (listed != null) return listed;
@@ -64,10 +76,11 @@ final class HttpPackSource implements PackImport.Source {
         HttpURLConnection c = null;
         try {
             c = request("list", "GET");
-            if (c.getResponseCode() != 200) throw new IOException(failure("list", c));
+            requireSuccess("list", c);
             String body;
             try (InputStream in = c.getInputStream()) {
-                body = new String(LibraryEngine.readAll(in), StandardCharsets.UTF_8);
+                body = new String(BoundedInput.read(in, "/list response from the sharing phone",
+                        MAX_LIST_BYTES), StandardCharsets.UTF_8);
             }
             Map<String, Long> map = new HashMap<>();
             for (String line : body.split("\n")) {

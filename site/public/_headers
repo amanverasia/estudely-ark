@@ -7,3 +7,9 @@
 /*.torrent
   Content-Type: application/x-bittorrent
   Content-Disposition: attachment; filename="Estudely-Ark-v1.0-2026-11.torrent"
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/ark-2d524cd0.png
+  Cache-Control: public, max-age=31536000, immutable

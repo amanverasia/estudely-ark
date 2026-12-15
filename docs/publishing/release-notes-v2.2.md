@@ -13,12 +13,14 @@ Android 8.0 or newer.
 
 ## Which file to download
 
+Sizes are from the [published v2.2 assets](https://github.com/amanverasia/estudely-ark/releases/tag/v2.2).
+
 | File | For |
 |---|---|
-| `EstudelyArk-2.2-arm64-v8a.apk` (SIZE_ARM64) | Most phones from the last few years |
-| `EstudelyArk-2.2-armeabi-v7a.apk` (SIZE_ARMV7) | Older or low-cost phones (32-bit) |
-| `EstudelyArk-2.2-universal.apk` (SIZE_UNIVERSAL) | Any phone; good for passing on to others |
-| `EstudelyArk-2.2-x86_64.apk` (SIZE_X86_64) | Emulators and x86 tablets |
+| `EstudelyArk-2.2-arm64-v8a.apk` (76,518,177 bytes) | Most phones from the last few years |
+| `EstudelyArk-2.2-armeabi-v7a.apk` (69,112,621 bytes) | Older or low-cost phones (32-bit) |
+| `EstudelyArk-2.2-universal.apk` (206,673,561 bytes) | Any phone; good for passing on to others |
+| `EstudelyArk-2.2-x86_64.apk` (75,404,047 bytes) | Emulators and x86 tablets |
 
 ## Check the download
 

@@ -14,9 +14,9 @@ RepoType: git
 Repo: https://github.com/amanverasia/estudely-ark.git
 
 Builds:
-  - versionName: '2.0'
-    versionCode: 2001
-    commit: cfdb4b66a22d7d50090c62288771babfbb459430
+  - versionName: '2.3.1'
+    versionCode: 2311
+    commit: 156b35262192f9fbe686d686a8cba19de52ec210
     subdir: android/app
     gradle:
       - yes
@@ -24,9 +24,9 @@ Builds:
     binary: 
       https://github.com/amanverasia/estudely-ark/releases/download/v%v/EstudelyArk-%v-armeabi-v7a.apk
 
-  - versionName: '2.0'
-    versionCode: 2002
-    commit: cfdb4b66a22d7d50090c62288771babfbb459430
+  - versionName: '2.3.1'
+    versionCode: 2312
+    commit: 156b35262192f9fbe686d686a8cba19de52ec210
     subdir: android/app
     gradle:
       - yes
@@ -34,9 +34,9 @@ Builds:
     binary: 
       https://github.com/amanverasia/estudely-ark/releases/download/v%v/EstudelyArk-%v-arm64-v8a.apk
 
-  - versionName: '2.0'
-    versionCode: 2003
-    commit: cfdb4b66a22d7d50090c62288771babfbb459430
+  - versionName: '2.3.1'
+    versionCode: 2313
+    commit: 156b35262192f9fbe686d686a8cba19de52ec210
     subdir: android/app
     gradle:
       - yes
@@ -54,5 +54,5 @@ VercodeOperation:
   - 10 * %c + 3
 UpdateCheckData: android/app/build.gradle.kts|val baseVersionCode = (\d+)|.|versionName
   = "([^"]+)"
-CurrentVersion: '2.0'
-CurrentVersionCode: 2003
+CurrentVersion: '2.3.1'
+CurrentVersionCode: 2313

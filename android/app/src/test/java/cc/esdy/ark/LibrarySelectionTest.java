@@ -36,6 +36,12 @@ public class LibrarySelectionTest {
         assertEquals(Set.of(), LibrarySelection.waiting(selected, Set.of("food"), Set.of("map", "repair")));
     }
 
+    @Test public void sharingIgnoresIncompleteAdditionsAndNoLongerSelectedSubjects() {
+        assertEquals(Set.of("food"), LibrarySelection.sharing(
+                Set.of("food", "map", "repair"), Set.of("food", "removed")));
+        assertEquals(Set.of(), LibrarySelection.sharing(Set.of("map"), Set.of()));
+    }
+
     @Test public void onlyIncompleteSelectedSubjectsStayPaused() {
         assertEquals(Set.of("map"), LibrarySelection.prunePaused(
                 Set.of("map", "food", "gone"), Set.of("food", "map"), Set.of("food")));

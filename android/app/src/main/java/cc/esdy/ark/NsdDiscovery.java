@@ -67,8 +67,7 @@ final class NsdDiscovery {
 
     void discover(Listener l) {
         stopDiscovery();
-        listener = l;
-        discovery = new NsdManager.DiscoveryListener() {
+        NsdManager.DiscoveryListener request = new NsdManager.DiscoveryListener() {
             @Override public void onDiscoveryStarted(String type) {}
             @Override public void onStartDiscoveryFailed(String type, int errorCode) {}
             @Override public void onStopDiscoveryFailed(String type, int errorCode) {}
@@ -76,41 +75,47 @@ final class NsdDiscovery {
             @Override public void onServiceFound(NsdServiceInfo info) {
                 if (!TYPE.equals(info.getServiceType())) return;
                 synchronized (services) {
+                    if (listener == null || discovery != this) return;
                     for (Service s : services) if (s.name.equals(info.getServiceName())) return;
                     services.add(new Service(info.getServiceName()));
-                    List<Service> copy = new ArrayList<>(services);
-                    if (listener != null) listener.onChanged(copy);
+                    listener.onChanged(new ArrayList<>(services));
                 }
             }
             @Override public void onServiceLost(NsdServiceInfo info) {
                 synchronized (services) {
+                    if (listener == null || discovery != this) return;
                     services.removeIf(s -> s.name.equals(info.getServiceName()));
-                    List<Service> copy = new ArrayList<>(services);
-                    if (listener != null) listener.onChanged(copy);
+                    listener.onChanged(new ArrayList<>(services));
                 }
             }
         };
+        synchronized (services) {
+            listener = l;
+            discovery = request;
+        }
         try {
-            nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, discovery);
+            nsd.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, request);
         } catch (RuntimeException e) {
             android.util.Log.w("EstudelyArk", "share: could not discover", e);
         }
     }
 
     void stopDiscovery() {
-        if (discovery == null) return;
-        try {
-            nsd.stopServiceDiscovery(discovery);
-        } catch (RuntimeException ignored) {
-        }
-        discovery = null;
-        listener = null;
+        NsdManager.DiscoveryListener request;
         synchronized (services) {
+            request = discovery;
+            if (request == null) return;
+            discovery = null;
+            listener = null;
             services.clear();
+        }
+        try {
+            nsd.stopServiceDiscovery(request);
+        } catch (RuntimeException ignored) {
         }
     }
 
-    /** Resolves one discovered name to host and port, then calls back on the main thread. */
+    /** Resolves one discovered name to host and port. Callers dispatch UI work to the main thread. */
     void resolve(String name, java.util.function.BiConsumer<String, Integer> done) {
         NsdServiceInfo info = new NsdServiceInfo();
         info.setServiceName(name);

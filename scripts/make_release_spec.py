@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 """Generate the v1 release build spec (for scripts/build_pack.py) from what is in the downloads dir.
 
-  python3 -I scripts/make_release_spec.py DOWNLOADS_DIR OUT_SPEC.json [RELEASE_NAME]
+  python3 -I scripts/make_release_spec.py [--strict] DOWNLOADS_DIR OUT_SPEC.json [RELEASE_NAME]
 
-Only items listed in manifest/candidates.tsv with tier core/extra/ai are placed. Missing downloads
-are marked optional, so a partial download still builds (and the build prints what was skipped).
+Only items listed in manifest/candidates.tsv with tier core/extra/ai are placed. By default, missing
+downloads are marked optional so a partial download (e.g. CI) still builds; pass --strict for a
+release build to fail if anything is missing.
 """
-import csv, json, os, re, sys
+import argparse, csv, json, os, re, sys
 from pathlib import Path
 
-dl, out = Path(sys.argv[1]), Path(sys.argv[2])
-release = sys.argv[3] if len(sys.argv) > 3 else "v1 test build (not for distribution)"
+REPO = Path(__file__).resolve().parents[1]
+
+ap = argparse.ArgumentParser(description="Generate a release build spec from DOWNLOADS_DIR.")
+ap.add_argument("dl", help="Downloads directory")
+ap.add_argument("out", help="Output spec JSON path")
+ap.add_argument("release", nargs="?", default="v1 test build (not for distribution)", help="Release label")
+ap.add_argument("--strict", action="store_true", help="Fail if any release download is missing")
+ap.add_argument("--dry-run", action="store_true", help="Check the release plan without writing the spec")
+args = ap.parse_args()
+dl, out, release = Path(args.dl), Path(args.out), args.release
 
 H = "Core/02-Health-and-Sanitation"
 MAPS = "Core/05-Maps"
@@ -73,47 +82,69 @@ HESPERIAN_TOPICS = {"en_wtnd_2025": ["doctor", "first aid", "medicine", "illness
                     "en_pcmh_2025": ["mental health", "trauma", "depression"], "en_wgthas_2015": ["work", "safety", "factory"],
                     "en_wwd_2008": ["disability", "women"]}
 
-OM_VER = "261110"  # Organic Maps data version; must match scripts/make_release_urls.py and the APK
-LLAMA = {"macos-arm64": "macos-arm64.tar.gz", "macos-x64": "macos-x64.tar.gz", "linux-x64": "ubuntu-x64.tar.gz",
-         "linux-arm64": "ubuntu-arm64.tar.gz", "linux-vulkan-x64": "ubuntu-vulkan-x64.tar.gz",
-         "linux-vulkan-arm64": "ubuntu-vulkan-arm64.tar.gz", "windows-cpu-x64": "win-cpu-x64.zip",
-         "windows-cpu-arm64": "win-cpu-arm64.zip", "windows-vulkan-x64": "win-vulkan-x64.zip",
-         "windows-vulkan-arm64": "win-vulkan-arm64.zip"}
+LLAMA = {"macos-arm64": "macos-arm64", "macos-x64": "macos-x64", "linux-x64": "ubuntu-x64",
+         "linux-arm64": "ubuntu-arm64", "linux-vulkan-x64": "ubuntu-vulkan-x64",
+         "linux-vulkan-arm64": "ubuntu-vulkan-arm64", "windows-cpu-x64": "win-cpu-x64",
+         "windows-cpu-arm64": "win-cpu-arm64", "windows-vulkan-x64": "win-vulkan-x64",
+         "windows-vulkan-arm64": "win-vulkan-arm64"}
 KIWIX_TOOLS = {"macos-arm64": "macos-arm64", "macos-x64": "macos-x86_64", "linux-x64": "linux-x86_64", "linux-arm64": "linux-aarch64"}
-MINISERVE = {"macos-arm64": "aarch64-apple-darwin", "macos-x64": "x86_64-apple-darwin", "linux-x64": "x86_64-unknown-linux-musl",
-             "linux-arm64": "aarch64-unknown-linux-musl", "windows-x64": "x86_64-pc-windows-msvc.exe"}
-
-files, unpack, catalogue = [], [], []
+files, unpack, catalogue, missing = [], [], [], []
 def f(src, dest, mode=None):
     e = {"src": src, "dest": dest}
     if mode: e["mode"] = mode
-    if not (dl / src).exists(): e["optional"] = True
+    if not (dl / src).exists():
+        if args.strict: missing.append(src)
+        else: e["optional"] = True
     files.append(e)
 def u(archive, dest, only=None):
     e = {"archive": archive, "dest": dest}
     if only: e["only"] = only
-    if not (dl / archive).exists(): e["optional"] = True
+    if not (dl / archive).exists():
+        if args.strict: missing.append(archive)
+        else: e["optional"] = True
     unpack.append(e)
 def cat(module, title, desc, topics, paths, opens):
     catalogue.append({"module": module, "title": title, "description": desc, "topics": topics, "paths": paths, "open": opens})
 
+# Read release candidates once for the sections that use manifest filenames.
+rows = []
+with open(REPO / "manifest/candidates.tsv", encoding="utf-8") as candidates:
+    for r in csv.DictReader(candidates, delimiter="\t"):
+        if any(r.get(key) is None for key in ("tier", "id", "module", "filename", "title", "version")):
+            sys.exit(f"manifest/candidates.tsv: missing columns for {r.get('id')!r}")
+        if r["tier"] not in ("core", "extra", "ai", "alt"):
+            sys.exit(f"manifest/candidates.tsv: unknown tier {r['tier']!r} for {r['id']}")
+        if r["tier"] == "alt":
+            print(f"Skipping alt candidate {r['id']} (excluded from the release)", file=sys.stderr)
+            continue
+        rows.append(r)
+
 # ZIM archives.
-rows = list(csv.DictReader(open("manifest/candidates.tsv", encoding="utf-8"), delimiter="\t"))
 for r in rows:
-    if r["tier"] not in ("core", "extra") or not r["source_url"].endswith(".zim"):
+    name = r["filename"]
+    if r["tier"] not in ("core", "extra") or not name.endswith(".zim"):
         continue
-    name = r["source_url"].rsplit("/", 1)[1]
     base = re.sub(r"_\d{4}-\d{2}\.zim$", "", name)
     if r["tier"] == "extra":
-        d = "Extras/" + {"ifixit_en_all": "iFixit", "energypedia_en_all_maxi": "Energypedia"}[base]
+        extras = {"ifixit_en_all": "iFixit", "energypedia_en_all_maxi": "Energypedia"}
+        if base not in extras:
+            sys.exit(f"manifest/candidates.tsv: no Extras folder configured for {name}")
+        d = "Extras/" + extras[base]
         mod = "extras"
     else:
-        d = "Core/" + r["module"]; mod = MOD_BY_DIR[d]
+        d = "Core/" + r["module"]
+        if d not in MOD_BY_DIR:
+            sys.exit(f"manifest/candidates.tsv: unknown module {d!r} for {name}")
+        mod = MOD_BY_DIR[d]
     f(f"zim/{name}", f"{d}/{name}")
     if base.startswith("devdocs_en_"):
         k = base[len("devdocs_en_"):]
+        if k not in DEVDOCS:
+            sys.exit(f"manifest/candidates.tsv: add a DEVDOCS label for {name}")
         title, desc, topics = (f"{DEVDOCS[k]} documentation", f"Reference manual for {DEVDOCS[k]}.", ["programming", "coding", k])
     else:
+        if base not in ZIM_INFO:
+            sys.exit(f"manifest/candidates.tsv: add a ZIM_INFO entry for {name}")
         title, desc, topics = ZIM_INFO[base]
     cat(mod, title, desc, topics, [f"{d}/{name}"], [{"label": "Open", "via": "library", "target": base}])
 
@@ -133,37 +164,71 @@ for r in rows:
     if not r["id"].startswith("openstax_") or r["tier"] != "core":
         continue
     slug = r["id"][len("openstax_"):]
-    title = r["title"].split(": ", 1)[1]
+    title = r["title"].partition(": ")[2].strip()
+    if not title:
+        sys.exit(f"manifest/candidates.tsv: expected 'OpenStax: Title' for {r['id']}")
+    if "Core/" + r["module"] not in MOD_BY_DIR:
+        sys.exit(f"manifest/candidates.tsv: unknown module {r['module']!r} for {r['id']}")
     d = "Core/" + r["module"]
     dest = f"{d}/OpenStax/{re.sub(r'[^A-Za-z0-9]+', '-', title).strip('-')}.pdf"
-    f(f"openstax/{slug}.pdf", dest)
+    f(f"openstax/{r['filename']}", dest)
     nursing = r["module"].startswith("02")
     cat(MOD_BY_DIR[d], f"{title} (OpenStax)", ("Free nursing textbook (PDF)." if nursing else "Free textbook (PDF).") + " From OpenStax, Rice University.",
         OPENSTAX_TOPICS.get(slug, []) + ["textbook", "book"], [dest], [{"label": "Open book (PDF)", "via": "files", "target": dest}])
 
 # Hesperian books.
 books = {}
-for line in open("research/hesperian_urls.txt", encoding="utf-8"):
-    line = line.strip()
-    if line:
-        code = line.split("/")[-2]; fn = line.rsplit("/", 1)[1]
-        books.setdefault(code, []).append(fn)
+with open(REPO / "manifest/hesperian.tsv", encoding="utf-8") as chapters:
+    for chapter in csv.DictReader(chapters, delimiter="\t"):
+        code = chapter.get("book")
+        if code not in HESPERIAN or code not in HESPERIAN_TOPICS or not chapter.get("filename"):
+            sys.exit(f"manifest/hesperian.tsv: unknown book or missing filename for {code!r}")
+        books.setdefault(chapter["book"], []).append(chapter["filename"])
 FIRST = ["en_wtnd_2025", "en_wwhnd_2024", "en_midw_2026", "en_dent_2024", "en_cgeh_2012", "en_nwtnd_2011"]  # most-needed first
 for code, fns in sorted(books.items(), key=lambda kv: (FIRST.index(kv[0]) if kv[0] in FIRST else len(FIRST), HESPERIAN[kv[0]])):
     title = HESPERIAN[code]
     year = code.rsplit("_", 1)[1]
     folder = f"{H}/Hesperian/{re.sub(r'[^A-Za-z0-9]+', '-', title).strip('-')}-{year}"
     for fn in fns:
-        if (dl / "hesperian" / code / fn).exists():
-            f(f"hesperian/{code}/{fn}", f"{folder}/{fn}")
+        f(f"hesperian/{code}/{fn}", f"{folder}/{fn}")
     cat("health", f"{title} ({year})", f"Hesperian health guide, one PDF per chapter.", HESPERIAN_TOPICS[code] + ["health", "hesperian", "book"],
         [folder], [{"label": "Chapters (PDF)", "via": "files", "target": folder + "/"}])
 
-# Maps.
-om = sorted(p.name for p in (dl / f"maps/{OM_VER}").glob("*.mwm"))
+filenames = {r["id"]: r["filename"] for r in rows}
+if len(filenames) != len(rows):
+    sys.exit("manifest/candidates.tsv: duplicate candidate id")
+
+def reader(prefix):
+    matches = [r["filename"] for r in rows if r["id"].startswith("kiwix_") and r["filename"].startswith(prefix)]
+    if len(matches) != 1:
+        sys.exit(f"manifest/candidates.tsv: expected one Kiwix reader for {prefix}, found {len(matches)}")
+    return matches[0]
+
+for candidate in ("protomaps_india_z14", "organicmaps_apk", "gemma4_e4b_q4_0", "gemma4_12b_q4_0",
+                  "gemma4_e4b_mmproj", "gemma4_12b_mmproj"):
+    if not filenames.get(candidate):
+        sys.exit(f"manifest/candidates.tsv: missing required candidate or filename for {candidate}")
+
+# Maps: derive the full Organic Maps file list from the bundled APK's country index.
+OM_VER = next((r["version"] for r in rows if r["id"] == "organicmaps_india"), "")
+if not OM_VER.isdigit():
+    sys.exit("manifest/candidates.tsv: expected numeric Organic Maps data version")
+index_path = REPO / f"research/om_countries_{OM_VER}.json"
+with open(index_path, encoding="utf-8") as index_file:
+    om_countries = json.load(index_file)
+if OM_VER != str(om_countries["v"]):
+    sys.exit(f"{index_path}: expected Organic Maps data version {OM_VER}, found {om_countries['v']}.")
+
+def om_walk(node, india=False):
+    india = india or node.get("id") == "India"
+    for c in node.get("g", []):
+        yield from om_walk(c, india)
+    if "g" not in node and india:
+        yield node
+om = sorted({f"{n['id']}.mwm" for n in om_walk(om_countries)} | {"World.mwm", "WorldCoasts.mwm"})
 for n in om:
     f(f"maps/{OM_VER}/{n}", f"{MAPS}/Android-Organic-Maps/{OM_VER}/{n}")
-f("maps/india-z14.pmtiles", f"{MAPS}/Desktop-Map/india.pmtiles")
+f(f"maps/{filenames['protomaps_india_z14']}", f"{MAPS}/Desktop-Map/india.pmtiles")
 cat("maps", "Map of India (computer)", "Street map of all of India that works in your web browser. Zoom in to any town.",
     ["map", "india", "streets", "roads", "town", "city"], [f"{MAPS}/Desktop-Map/india.pmtiles"],
     [{"label": "Open map", "via": "needs-files-server", "target": f"{MAPS}/Desktop-Map/index.html"}])
@@ -173,48 +238,83 @@ cat("maps", "Map of India for Android (Organic Maps)", "Install Organic Maps fro
 
 # Readers.
 for plat, a in KIWIX_TOOLS.items():
-    u(f"readers/kiwix-tools_{a}-3.8.1.tar.gz", f"Shared-Readers/kiwix-serve/{plat}", ["kiwix-serve"])
-u("readers/kiwix-tools_win-x86_64-3.8.1.zip", "Shared-Readers/kiwix-serve/windows-x64",
+    u("readers/" + reader(f"kiwix-tools_{a}-"), f"Shared-Readers/kiwix-serve/{plat}", ["kiwix-serve"])
+u("readers/" + reader("kiwix-tools_win-x86_64-"), "Shared-Readers/kiwix-serve/windows-x64",
   ["kiwix-serve.exe", "icudt74.dll", "icuin74.dll", "icuio74.dll", "icutu74.dll", "icuuc74.dll"])  # .exe needs the ICU DLLs beside it
-for plat, a in MINISERVE.items():
-    exe = ".exe" if a.endswith(".exe") else ""
-    f(f"readers/miniserve-0.35.0-{a}", f"Shared-Readers/miniserve/{plat}/miniserve{exe}", None if exe else "755")
-f("readers/kiwix-desktop_windows_x64_2.5.1.zip", "Shared-Readers/kiwix-app/kiwix-desktop_windows_x64_2.5.1.zip")
-f("readers/kiwix-desktop_x86_64_2.5.1.appimage", "Shared-Readers/kiwix-app/kiwix-desktop_x86_64_2.5.1.appimage", "755")
-f("readers/kiwix-macos_3.9.0.dmg", "Shared-Readers/kiwix-app/kiwix-macos_3.9.0.dmg")
-f("readers/org.kiwix.kiwixmobile.standalone-v3.14.1.apk", "Shared-Readers/android/org.kiwix.kiwixmobile.standalone-v3.14.1.apk")
-f("maps/OrganicMaps-26111139-web-release.apk", "Shared-Readers/android/OrganicMaps-26111139-web-release.apk")
+for plat in ("macos-arm64", "macos-x64", "linux-x64", "linux-arm64", "windows-x64"):
+    name = filenames.get("miniserve_" + plat)
+    if not name:
+        sys.exit(f"manifest/candidates.tsv: missing miniserve download for {plat}")
+    exe = ".exe" if name.endswith(".exe") else ""
+    f(f"readers/{name}", f"Shared-Readers/miniserve/{plat}/miniserve{exe}", None if exe else "755")
+for prefix in ("kiwix-desktop_windows_x64_", "kiwix-desktop_x86_64_", "kiwix-macos_", "org.kiwix.kiwixmobile."):
+    name = reader(prefix)
+    folder = "android" if name.endswith(".apk") else "kiwix-app"
+    f(f"readers/{name}", f"Shared-Readers/{folder}/{name}", "755" if name.endswith(".appimage") else None)
+om_apk = filenames["organicmaps_apk"]
+f(f"maps/{om_apk}", f"Shared-Readers/android/{om_apk}")
 cat("readers", "Reader apps (Kiwix, Organic Maps)", "Install these to read the library without the browser: Kiwix for Windows, Mac, Linux and Android; Organic Maps for Android.",
     ["app", "install", "android", "kiwix", "reader"], ["Shared-Readers"], [{"label": "Programs folder", "via": "files", "target": "Shared-Readers/"}])
 
 # AI.
 for plat, a in LLAMA.items():
-    u(f"ai/llama-b12379-bin-{a}", f"AI/Runner-and-Instructions/llama.cpp/{plat}")
-f("ai/gemma-4-E4B_q4_0-it.gguf", "AI/Gemma-4-E4B/gemma-4-E4B_q4_0-it.gguf")
-f("ai/gemma-4-E4B-it-mmproj.gguf", "AI/Gemma-4-E4B/gemma-4-E4B-it-mmproj.gguf")
-f("ai/gemma-4-12b-it-qat-q4_0.gguf", "AI/Gemma-4-12B/gemma-4-12b-it-qat-q4_0.gguf")
-f("ai/mmproj-gemma-4-12b-it-qat-q4_0.gguf", "AI/Gemma-4-12B/mmproj-gemma-4-12b-it-qat-q4_0.gguf")
+    name = filenames.get("llamacpp_" + a)
+    if not name:
+        sys.exit(f"manifest/candidates.tsv: missing llama.cpp download for {plat}")
+    u(f"ai/{name}", f"AI/Runner-and-Instructions/llama.cpp/{plat}")
+e4b_model = f"AI/Gemma-4-E4B/{filenames['gemma4_e4b_q4_0']}"
+model_12b = f"AI/Gemma-4-12B/{filenames['gemma4_12b_q4_0']}"
+for candidate, dest in [
+    ("gemma4_e4b_q4_0", e4b_model),
+    ("gemma4_e4b_mmproj", f"AI/Gemma-4-E4B/{filenames['gemma4_e4b_mmproj']}"),
+    ("gemma4_12b_q4_0", model_12b),
+    ("gemma4_12b_mmproj", f"AI/Gemma-4-12B/{filenames['gemma4_12b_mmproj']}"),
+]:
+    f(f"ai/{filenames[candidate]}", dest)
 cat("ai", "AI assistant: Gemma 4 E4B (smaller)", "A small AI that runs on this computer. Start it with Start-AI, then open it here. It can be wrong: check health and safety answers in the books.",
-    ["ai", "assistant", "chat", "questions"], ["AI/Gemma-4-E4B/gemma-4-E4B_q4_0-it.gguf"], [{"label": "Open AI chat (after Start-AI)", "via": "ai", "target": ""}])
+    ["ai", "assistant", "chat", "questions"], [e4b_model], [{"label": "Open AI chat (after Start-AI)", "via": "ai", "target": ""}])
 cat("ai", "AI assistant: Gemma 4 12B (larger)", "A larger, slower AI for computers with plenty of memory. Start it with Start-AI 12b. It can be wrong.",
-    ["ai", "assistant", "chat", "questions"], ["AI/Gemma-4-12B/gemma-4-12b-it-qat-q4_0.gguf"], [{"label": "Open AI chat (after Start-AI 12b)", "via": "ai", "target": ""}])
+    ["ai", "assistant", "chat", "questions"], [model_12b], [{"label": "Open AI chat (after Start-AI 12b)", "via": "ai", "target": ""}])
+
+# The viewer uses only the light style, at normal and double pixel density.
+dirs_list = [
+    {"src": f"mapviewer/sprites/v4/{name}", "dest": f"{MAPS}/Desktop-Map/sprites/v4/{name}"}
+    for name in ("light.json", "light.png", "light@2x.json", "light@2x.png")
+] + [
+    {"src": "mapviewer/maplibre-gl.js", "dest": f"{MAPS}/Desktop-Map/lib/maplibre-gl.js"},
+    {"src": "mapviewer/maplibre-gl.css", "dest": f"{MAPS}/Desktop-Map/lib/maplibre-gl.css"},
+    {"src": "mapviewer/pmtiles.js", "dest": f"{MAPS}/Desktop-Map/lib/pmtiles.js"},
+    {"src": "mapviewer/basemaps.js", "dest": f"{MAPS}/Desktop-Map/lib/basemaps.js"},
+]
+map_fonts_rel = "mapviewer/fonts"
+places_cfg = {"src": "geonames/IN.txt", "admin1": "geonames/admin1CodesASCII.txt"}
+
+if args.strict:
+    for rel in [d["src"] for d in dirs_list] + [map_fonts_rel, places_cfg["src"], places_cfg["admin1"]]:
+        if not (dl / rel).exists():
+            missing.append(rel)
+    if missing:
+        print(f"REFUSED: {len(missing)} missing download(s):", file=sys.stderr)
+        for m in missing[:30]:
+            print(f"  {m}", file=sys.stderr)
+        if len(missing) > 30:
+            print(f"  ... and {len(missing) - 30} more", file=sys.stderr)
+        sys.exit(1)
 
 spec = {
     "release": release,
+    "strict": args.strict,
+    "expected": {"modules": len(MODULES), "catalogue": len(catalogue)},
     "modules": [{"id": i, "dir": d, "title": t} for i, d, t in MODULES],
     "files": files, "unpack": unpack,
-    "dirs": [
-        {"src": "mapviewer/sprites/v4", "dest": f"{MAPS}/Desktop-Map/sprites/v4"},
-        {"src": "mapviewer/maplibre-gl.js", "dest": f"{MAPS}/Desktop-Map/lib/maplibre-gl.js"},
-        {"src": "mapviewer/maplibre-gl.css", "dest": f"{MAPS}/Desktop-Map/lib/maplibre-gl.css"},
-        {"src": "mapviewer/pmtiles.js", "dest": f"{MAPS}/Desktop-Map/lib/pmtiles.js"},
-        {"src": "mapviewer/basemaps.js", "dest": f"{MAPS}/Desktop-Map/lib/basemaps.js"},
-    ],
-    "map_fonts": "mapviewer/fonts",
-    "places": {"src": "geonames/IN.txt", "admin1": "geonames/admin1CodesASCII.txt"},
+    "dirs": dirs_list,
+    "map_fonts": map_fonts_rel,
+    "places": places_cfg,
     "generated": {f"{MAPS}/Desktop-Map/maps.json": [{"file": "india.pmtiles", "name": "India", "center": [78.96, 22.59], "zoom": 4.5}]},
     "catalogue": catalogue,
 }
-out.write_text(json.dumps(spec, indent=1, ensure_ascii=False), encoding="utf-8")
+if not args.dry_run:
+    out.write_text(json.dumps(spec, indent=1, ensure_ascii=False), encoding="utf-8")
 miss = sum(1 for e in files + unpack if e.get("optional"))
-print(f"{len(files)} files, {len(unpack)} archives, {len(catalogue)} catalogue entries, {miss} not downloaded yet -> {out}")
+print(f"{len(files)} files, {len(unpack)} archives, {len(catalogue)} catalogue entries, {miss} not downloaded yet",
+      "(dry run)" if args.dry_run else f"-> {out}")

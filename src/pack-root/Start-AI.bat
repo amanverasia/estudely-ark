@@ -8,7 +8,7 @@ rem
 rem Then open http://127.0.0.1:8472 in your web browser. Close this window to stop.
 rem The AI can be wrong. For health or safety questions, check the guides in the library.
 
-setlocal
+setlocal DisableDelayedExpansion
 cd /d "%~dp0"
 set "ROOT=%CD%"
 
@@ -40,7 +40,7 @@ if not exist "%RUNNER%\llama-server.exe" (
   pause
   exit /b 1
 )
-powershell -NoProfile -Command "Get-ChildItem -LiteralPath '%RUNNER%' -Recurse -File | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1
+powershell -NoProfile -Command "Get-ChildItem -LiteralPath $env:RUNNER -Recurse -File | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1
 
 set "MM="
 if exist "%DIR%\%MMPROJ%" set MM=--mmproj "%DIR%\%MMPROJ%"
@@ -50,7 +50,7 @@ if "%AI_CTX%"=="" set AI_CTX=8192
 if "%AI_THINK%"=="" set AI_THINK=off
 
 echo Starting the AI (%KIND%, %ARCH%). The first start can take a minute while the model loads.
-echo When you see "server is listening", open http://127.0.0.1:%AI_PORT% in your web browser.
+echo When you see "server is listening", open http://%AI_HOST%:%AI_PORT% in your web browser.
 echo.
 cd /d "%RUNNER%"
 llama-server.exe --offline -m "%DIR%\%MODEL%" %MM% --host %AI_HOST% --port %AI_PORT% -c %AI_CTX% --fit on --reasoning %AI_THINK% %AI_ARGS%

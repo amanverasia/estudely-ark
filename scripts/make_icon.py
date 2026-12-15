@@ -1,4 +1,13 @@
-"""Usage: python scripts/make_icon.py REPO OUTDIR   (needs fonttools, brotli, pillow; copy OUTDIR/res into android/app/src/main/res)
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "fonttools==4.68.0",
+#   "brotli==1.2.1",
+#   "pillow==12.1.1",
+# ]
+# ///
+"""Usage: uv run --python 3.13 scripts/make_icon.py REPO OUTDIR
+Copy OUTDIR/res into android/app/src/main/res.
    Estudely Ark icon: paper-coloured serif "A" (Source Serif 4, wght 600) over a rust ark hull, on the site's blue.
 Writes the Android adaptive icon (vector), a 512 px Play icon, a 1024x500 feature graphic and an SVG preview."""
 import io, os, sys

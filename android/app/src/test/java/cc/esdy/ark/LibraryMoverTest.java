@@ -136,6 +136,41 @@ public class LibraryMoverTest {
         assertNotNull(journal.read());
     }
 
+    @Test public void emptyHashesCannotAuthorizeDeletionInEitherDirection() throws Exception {
+        File from = pack("phone", "source");
+        File to = pack("card", "target");
+        journal.write(LibraryMover.Phase.COPY, from, to);
+        journal.writeHashes(Map.of());
+
+        for (File active : new File[]{from, to}) {
+            assertThrows(IOException.class, () -> LibraryMover.recover(journal, active));
+            assertEquals("source", read(new File(from, "book.txt")));
+            assertEquals("target", read(new File(to, "book.txt")));
+            assertNotNull(journal.read());
+        }
+    }
+
+    @Test public void recoverVerifiedEmptyLibrary() throws Exception {
+        File from = tmp.newFolder("phone");
+        File to = tmp.newFolder("card");
+        journal.write(LibraryMover.Phase.DELETE, from, to);
+        journal.writeHashes(Map.of());
+        LibraryMover.recover(journal, to);
+        assertFalse(from.exists());
+        assertTrue(to.isDirectory());
+        assertNull(journal.read());
+    }
+
+    @Test public void incompleteHashListRetainsUnrecordedFiles() throws Exception {
+        File from = pack("phone", "source");
+        File to = pack("card", "target");
+        write(new File(from, "nested/second.txt"), "only copy");
+        record(LibraryMover.Phase.DELETE, from, to, to);
+        assertThrows(IOException.class, () -> LibraryMover.recover(journal, to));
+        assertEquals("only copy", read(new File(from, "nested/second.txt")));
+        assertNotNull(journal.read());
+    }
+
     @Test public void truncatedActiveTargetRetainsSource() throws Exception {
         File from = pack("phone", "complete source");
         File to = pack("card", "complete source");

@@ -1,0 +1,28 @@
+{
+  "comment": "Estudely Ark v1.0 (November 2026). Free offline knowledge for India. Check your copy with Verify; release key SHA256:PAm9fPRpBLPaPXZVXO3g+ixxl4QW/LSjIhvWDe7uZ4E",
+  "created_by": "Estudely Ark make_torrent.py (libtorrent 2.1.1.0)",
+  "creation_date": 1794837644,
+  "magnet": "magnet:?xt=urn:btih:e2b95e10be196280c33fe85cb7c679f77f906fb5&xt=urn:btmh:1220926678ea8c7523abf6104605ca16a72adb8df5bfd49e471cd83b8b30147271d3&dn=Estudely-Ark-v1.0-2026-11&tr=udp%3a%2f%2ftracker.opentrackr.org%3a1337%2fannounce&tr=udp%3a%2f%2fopen.demonii.com%3a1337%2fannounce&tr=udp%3a%2f%2ftracker.torrent.eu.org%3a451%2fannounce&tr=udp%3a%2f%2fopen.stealth.si%3a80%2fannounce&tr=udp%3a%2f%2fexodus.desync.com%3a6969%2fannounce&ws=https%3a%2f%2farchive.org%2fdownload%2festudely-ark-v1.0-2026-11%2f",
+  "num_pieces": 61757,
+  "pack_name": "Estudely-Ark-v1.0-2026-11",
+  "pad_files": 1122,
+  "piece_kib": 512,
+  "piece_length": 524288,
+  "real_files": 1122,
+  "release_key": "SHA256:PAm9fPRpBLPaPXZVXO3g+ixxl4QW/LSjIhvWDe7uZ4E",
+  "torrent_name": "Estudely-Ark-v1.0-2026-11.torrent",
+  "torrent_sha256": "0cd959777dd67c9a0f1f2c51127be0751b0b565ae06c8df3a36bc670757ac120",
+  "total_size_bytes": 32378454016,
+  "trackers": [
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.demonii.com:1337/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://exodus.desync.com:6969/announce"
+  ],
+  "v1_info_hash": "e2b95e10be196280c33fe85cb7c679f77f906fb5",
+  "v2_info_hash": "926678ea8c7523abf6104605ca16a72adb8df5bfd49e471cd83b8b30147271d3",
+  "web_seeds": [
+    "https://archive.org/download/estudely-ark-v1.0-2026-11/"
+  ]
+}

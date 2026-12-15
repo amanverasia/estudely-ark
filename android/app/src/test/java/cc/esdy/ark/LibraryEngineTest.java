@@ -6,7 +6,9 @@ import static org.junit.Assert.assertEquals;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.Test;
@@ -38,5 +40,39 @@ public class LibraryEngineTest {
     @Test public void readAllReadsEveryByte() throws Exception {
         byte[] data = new byte[]{0, 1, 2, (byte) 0xff, 4};
         assertArrayEquals(data, LibraryEngine.readAll(new java.io.ByteArrayInputStream(data)));
+    }
+
+    @Test public void mergeFileProgressIsMonotonicAndClamped() {
+        assertEquals(600L, LibraryEngine.mergeFileProgress(600L, 200L, 1000L));
+        assertEquals(750L, LibraryEngine.mergeFileProgress(600L, 750L, 1000L));
+        assertEquals(1000L, LibraryEngine.mergeFileProgress(600L, 1500L, 1000L));
+        assertEquals(0L, LibraryEngine.mergeFileProgress(-50L, -10L, 1000L));
+    }
+
+    @Test public void sumModuleAndWantedProgressIgnoresNullsAndInactiveModules() {
+        List<String> catPaths = Arrays.asList(
+                "Core/01-General-Knowledge/a.zim",
+                "Core/02-Health-and-Sanitation/b.pdf",
+                "Core/02-Health-and-Sanitation/c.pdf"
+        );
+        List<Long> catSizes = Arrays.asList(1000L, 400L, 600L);
+        ModuleCatalog catalog = ModuleCatalog.build(catPaths, catSizes);
+
+        List<String> rels = Arrays.asList(
+                "MANIFEST.tsv",
+                null,
+                "Core/01-General-Knowledge/a.zim",
+                "Core/02-Health-and-Sanitation/b.pdf",
+                "Core/02-Health-and-Sanitation/c.pdf"
+        );
+        long[] sizes = {200L, 512L, 1000L, 400L, 600L};
+        long[] prog = {200L, 512L, 9999L, 300L, -5L};
+
+        long[] modDone = LibraryEngine.sumModuleProgress(catalog.modules, rels, sizes, prog);
+        assertArrayEquals(new long[]{1000L, 300L}, modDone);
+
+        long[] wanted = LibraryEngine.sumWantedProgress(
+                catalog, new HashSet<>(Set.of("Core/02-Health-and-Sanitation")), rels, sizes, prog);
+        assertArrayEquals(new long[]{500L, 1200L}, wanted);
     }
 }

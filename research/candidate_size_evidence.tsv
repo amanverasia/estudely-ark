@@ -1,0 +1,31 @@
+id	checked_at_utc	evidence_url	asset	basis	observed_bytes	status
+protomaps_india_z14	2026-12-09	https://archive.org/download/estudely-ark-v1.0-2026-11/Estudely-Ark-v1.0-2026-11/Core/05-Maps/Desktop-Map/india.pmtiles		HTTP 200 Content-Length	2596830363	match
+organicmaps_apk	2026-12-09	https://api.github.com/repos/organicmaps/organicmaps/releases/tags/2026.11.11-39-android	OrganicMaps-26111139-web-release.apk	GitHub Release API assets[].size	65750108	match
+llamacpp_macos-arm64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-macos-arm64.tar.gz	GitHub Release API assets[].size	16920394	match
+llamacpp_macos-x64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-macos-x64.tar.gz	GitHub Release API assets[].size	12669254	match
+llamacpp_ubuntu-x64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-ubuntu-x64.tar.gz	GitHub Release API assets[].size	23334359	match
+llamacpp_ubuntu-arm64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-ubuntu-arm64.tar.gz	GitHub Release API assets[].size	18979219	match
+llamacpp_ubuntu-vulkan-x64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-ubuntu-vulkan-x64.tar.gz	GitHub Release API assets[].size	36191529	match
+llamacpp_ubuntu-vulkan-arm64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-ubuntu-vulkan-arm64.tar.gz	GitHub Release API assets[].size	29477032	match
+llamacpp_win-cpu-x64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-win-cpu-x64.zip	GitHub Release API assets[].size	25123263	match
+llamacpp_win-cpu-arm64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-win-cpu-arm64.zip	GitHub Release API assets[].size	13465548	match
+llamacpp_win-vulkan-x64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-win-vulkan-x64.zip	GitHub Release API assets[].size	38117556	match
+llamacpp_win-vulkan-arm64	2026-12-09	https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12379	llama-b12379-bin-win-vulkan-arm64.zip	GitHub Release API assets[].size	26050422	match
+openstax_prealgebra-2e	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/prealgebra-2e_-_WEB.pdf		HTTP 200 Content-Length	63194495	match
+openstax_elementary-algebra-2e	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/elementary-algebra-2e_-_WEB.pdf		HTTP 200 Content-Length	56728705	match
+openstax_introductory-statistics-2e	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/introductory-statistics-2e_-_WEB.pdf		HTTP 200 Content-Length	23503369	match
+openstax_physics	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Physics_-_WEB.pdf		HTTP 200 Content-Length	57463331	match
+openstax_chemistry-2e	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/chemistry-2e_-_WEB.pdf		HTTP 200 Content-Length	217794376	match
+openstax_concepts-biology	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Concepts-Biology_-_WEB.pdf		HTTP 200 Content-Length	185858638	match
+openstax_fundamentals-nursing	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Fundamentals_of_Nursing_-_WEB.pdf		HTTP 200 Content-Length	96583335	match
+openstax_clinical-nursing-skills	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Clinical-Nursing-Skills-WEB.pdf		HTTP 200 Content-Length	95717314	match
+openstax_pharmacology	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Pharmacology-WEB.pdf		HTTP 200 Content-Length	47218206	match
+openstax_maternal-newborn-nursing	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Maternal-Newborn_Nursing-WEB.pdf		HTTP 200 Content-Length	60793393	match
+openstax_nutrition	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Nutrition_for_Nurses-WEB.pdf		HTTP 200 Content-Length	31569933	match
+openstax_population-health	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Population_Health_for_Nurses_-_WEB.pdf		HTTP 200 Content-Length	60769717	match
+openstax_psychiatric-mental-health	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Psychiatric-Mental_Health_Nursing-WEB.pdf		HTTP 200 Content-Length	28707981	match
+openstax_medical-surgical-nursing	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Medical-Surgical_Nursing-WEB.pdf		HTTP 200 Content-Length	72785345	match
+openstax_psychology-2e	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Psychology2e_WEB.pdf		HTTP 200 Content-Length	57739919	match
+openstax_principles-economics-3e	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/principles-economics-3e_-_WEB.pdf		HTTP 200 Content-Length	49444584	match
+openstax_introduction-python-programming	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/Introduction_to_Python_Programming-WEB.pdf		HTTP 200 Content-Length	9963388	match
+openstax_writing-guide	2026-12-09	https://assets.openstax.org/oscms-prodcms/media/documents/WritingGuide-WEB.pdf		HTTP 200 Content-Length	63546834	match

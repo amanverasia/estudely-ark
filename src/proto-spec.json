@@ -31,9 +31,13 @@
     {"archive": "ai/llama-b12379-bin-macos-arm64.tar.gz", "dest": "AI/Runner-and-Instructions/llama.cpp/macos-arm64"},
     {"archive": "ai/llama-b12379-bin-ubuntu-arm64.tar.gz", "dest": "AI/Runner-and-Instructions/llama.cpp/linux-arm64", "optional": true}
   ],
+  "map_fonts": "mapviewer/fonts",
+  "places": {"src": "geonames/IN.txt", "admin1": "geonames/admin1CodesASCII.txt"},
   "dirs": [
-    {"src": "mapviewer/fonts", "dest": "Core/05-Maps/Desktop-Map/fonts"},
-    {"src": "mapviewer/sprites/v4", "dest": "Core/05-Maps/Desktop-Map/sprites/v4"},
+    {"src": "mapviewer/sprites/v4/light.json", "dest": "Core/05-Maps/Desktop-Map/sprites/v4/light.json"},
+    {"src": "mapviewer/sprites/v4/light.png", "dest": "Core/05-Maps/Desktop-Map/sprites/v4/light.png"},
+    {"src": "mapviewer/sprites/v4/light@2x.json", "dest": "Core/05-Maps/Desktop-Map/sprites/v4/light@2x.json"},
+    {"src": "mapviewer/sprites/v4/light@2x.png", "dest": "Core/05-Maps/Desktop-Map/sprites/v4/light@2x.png"},
     {"src": "mapviewer/maplibre-gl.js", "dest": "Core/05-Maps/Desktop-Map/lib/maplibre-gl.js"},
     {"src": "mapviewer/maplibre-gl.css", "dest": "Core/05-Maps/Desktop-Map/lib/maplibre-gl.css"},
     {"src": "mapviewer/pmtiles.js", "dest": "Core/05-Maps/Desktop-Map/lib/pmtiles.js"},

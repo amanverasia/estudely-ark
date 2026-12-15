@@ -1,8 +1,7 @@
 from pathlib import Path
-import base64,json
+import json
 
 ROOT=Path(__file__).resolve().parent
-PROJECT=ROOT.parent.parent
 
 def build():
     concepts=[]
@@ -16,8 +15,7 @@ def build():
         assert '<script' not in c['html'].lower()
     fonts=''
     for name,filename,weight in [('Ark Serif','source-serif-4-latin-opsz-normal.woff2','200 900'),('Ark Mono','ibm-plex-mono-latin-400-normal.woff2','400')]:
-        encoded=base64.b64encode((PROJECT/'site/public/fonts'/filename).read_bytes()).decode()
-        fonts+=f"@font-face{{font-family:'{name}';font-style:normal;font-weight:{weight};font-display:swap;src:url(data:font/woff2;base64,{encoded}) format('woff2');}}\n"
+        fonts+=f"@font-face{{font-family:'{name}';font-style:normal;font-weight:{weight};font-display:swap;src:url(../../site/public/fonts/{filename}) format('woff2');}}\n"
     css='\n'.join(c['css'] for c in concepts)
     page=TEMPLATE.replace('__FONTS__',fonts).replace('__CONCEPT_CSS__',css).replace('__CONCEPT_DATA__',json.dumps(concepts,ensure_ascii=False).replace('</','<\\/'))
     (ROOT/'index.html').write_text(page)
@@ -30,13 +28,14 @@ def build():
     for c in concepts:
         lines.extend([f"### {c['id']} — {c['name']}",'',c['tagline'],'',c['rationale'],'',f"Palette: {', '.join(c['palette'])}. Typography: {c['font']}.",'',c.get('designNote',''),''])
     lines.extend(['## Review','',
-                  'Open index.html for the interactive gallery. Select any of ten directions, use the previous/next controls, compare all concepts, or shortlist favorites. The gallery is self-contained and works without internet. The underlying concept JSON and this build script make each direction editable.',''])
+                  'Open index.html for the interactive gallery. Select any of ten directions, use the previous/next controls, compare all concepts, or shortlist favorites. The pages work offline and share the fonts in `site/public/fonts/`. Edit the concept JSON files and run `python3 -I design/build.py` from the repository root to regenerate the designs.',''])
     (ROOT/'DESIGN-NOTES.md').write_text('\n'.join(lines))
-    # Individual screens and a full contact sheet share the gallery's embedded fonts.
+    # Individual screens are one directory deeper than the gallery.
+    screen_fonts=fonts.replace('url(../../','url(../../../')
     (ROOT/'screens').mkdir(exist_ok=True)
     for c in concepts:
         name=c['id']+'-'+c['name'].lower().replace(' ','-')+'.html'
-        screen='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+c['name']+' — Estudely Ark</title><style>'+fonts+'html,body{margin:0;padding:0}.mock{width:360px;height:760px;overflow:hidden}'+c['css']+'</style></head><body>'+c['html']+'</body></html>'
+        screen='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+c['name']+' — Estudely Ark</title><style>'+screen_fonts+'html,body{margin:0;padding:0}.mock{width:360px;height:760px;overflow:hidden}'+c['css']+'</style></head><body>'+c['html']+'</body></html>'
         (ROOT/'screens'/name).write_text(screen)
     contact="<style>.gallery{max-width:none}.toolbar,.choices,.scene,.pager,.caption,.shortlist{display:none!important}.compare-grid{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:22px 10px}.compare-card .device-slot{--scale:.78}.compare-caption{max-width:282px}</style><script>document.getElementById('compare').click();</script>"
     (ROOT/'contact-sheet.html').write_text(page.replace('</body>',contact+'</body>'))

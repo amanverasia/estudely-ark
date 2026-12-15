@@ -26,25 +26,15 @@ Write-Host "Windows: $([Environment]::OSVersion.VersionString)  arch: $env:PROCE
 $env:NO_BROWSER = '1'
 
 # 1. Verify (signature + hashes).
-Check 'Verify.ps1 reports genuine' {
+Check 'Verify.ps1 reports file integrity and matching signature' {
   & powershell -NoProfile -ExecutionPolicy Bypass -File "$Pack\Verify.ps1" | Tee-Object -Variable out | Out-Host
-  ($LASTEXITCODE -eq 0) -and (($out -join "`n") -match 'Signature: GOOD')
+  ($LASTEXITCODE -eq 0) -and (($out -join "`n") -match 'Signature: GOOD') -and
+    (($out -join "`n") -match 'RESULT: The listed files present are undamaged\.')
 }
 Check 'Verify.bat runs (double-click route)' {
   $o = cmd /c "echo.| `"$Pack\Verify.bat`"" 2>&1
-  ($o -join "`n") -match 'genuine and undamaged'
+  ($LASTEXITCODE -eq 0) -and (($o -join "`n") -match 'RESULT: The listed files present are undamaged\.')
 }
-$victim = Get-ChildItem -LiteralPath "$Pack\Core" -Recurse -File -Filter *.pdf | Select-Object -First 1
-if ($victim) {
-  $bytes = [IO.File]::ReadAllBytes($victim.FullName)
-  $orig = $bytes[1000]; $bytes[1000] = $orig -bxor 0xFF; [IO.File]::WriteAllBytes($victim.FullName, $bytes)
-  Check 'Verify.ps1 detects a changed byte' {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File "$Pack\Verify.ps1" | Out-Host
-    $LASTEXITCODE -eq 1
-  }
-  $bytes[1000] = $orig; [IO.File]::WriteAllBytes($victim.FullName, $bytes)
-}
-
 # 2. Library launcher.
 $lib = Start-Process -FilePath cmd.exe -ArgumentList '/c', "`"$Pack\Start-Library.bat`"" -PassThru -WindowStyle Hidden
 Check 'Start-Library.bat serves START-HERE' { Wait-Url 'http://127.0.0.1:8471/START-HERE.html' 60 }

@@ -112,4 +112,4 @@ Plan: canvas #F6F7FB, surface #FFFFFF, indigo #283E77, selection #E1E6F7, second
 
 ## Review
 
-Open index.html for the interactive gallery. Select any of ten directions, use the previous/next controls, compare all concepts, or shortlist favorites. The gallery is self-contained and works without internet. The underlying concept JSON and this build script make each direction editable.
+Open index.html for the interactive gallery. Select any of ten directions, use the previous/next controls, compare all concepts, or shortlist favorites. The pages work offline and share the fonts in `site/public/fonts/`. Edit the concept JSON files and run `python3 -I design/build.py` from the repository root to regenerate the designs.

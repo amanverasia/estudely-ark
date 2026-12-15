@@ -21,6 +21,13 @@ final class LibrarySelection {
         return out;
     }
 
+    /** Changing the queue while a sharing job winds down must never add unverified subjects to it. */
+    static Set<String> sharing(Set<String> selected, Set<String> verified) {
+        Set<String> out = new HashSet<>(verified);
+        out.retainAll(selected);
+        return out;
+    }
+
     /** Subjects still to download right now: selected, not yet checked, not paused. */
     static Set<String> waiting(Set<String> selected, Set<String> verified, Set<String> paused) {
         Set<String> out = active(selected, paused);

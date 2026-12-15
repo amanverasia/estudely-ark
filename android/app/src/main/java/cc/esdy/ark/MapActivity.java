@@ -1,5 +1,8 @@
 package cc.esdy.ark;
 
+import cc.esdy.ark.ui.ArkUi;
+import cc.esdy.ark.ui.BackCompat;
+
 import android.app.Activity;
 import android.os.Bundle;
 import android.view.ViewGroup;
@@ -10,8 +13,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 /** The pack's own offline map viewer (MapLibre + PMTiles, place search), served from the phone's storage. */
-public class MapActivity extends ArkActivity {
-    private WebView web;
+public class MapActivity extends WebReaderActivity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -21,15 +23,15 @@ public class MapActivity extends ArkActivity {
         ui.applyWindow(this);
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
-        MainActivity.edgeToEdge(this, root);
+        ArkUi.edgeToEdge(root);
         LinearLayout toolbar = ui.row();
-        toolbar.setPadding(ui.dp(8), ui.dp(3), ui.dp(22), ui.dp(3));
-        toolbar.addView(ui.iconButton("back", "Back to library", v -> handleBack()));
+        toolbar.setPaddingRelative(ui.dp(8), ui.dp(3), ui.dp(22), ui.dp(3));
+        toolbar.addView(ui.iconButton("back", getString(R.string.to_library), v -> handleBack()));
         ModuleCatalog.Module module = engine.catalog.find(folder);
-        String title = module != null ? ui.shortTitle(module) : "Map of India";
+        String title = module != null ? ui.shortTitle(module) : getString(R.string.india);
         setTitle(title);
-        TextView heading = ui.text(title, 16, ui.ink, true);
-        heading.setPadding(ui.dp(4), 0, 0, 0);
+        TextView heading = ui.heading(title, 16);
+        heading.setPaddingRelative(ui.dp(4), 0, 0, 0);
         toolbar.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(toolbar);
         root.addView(ui.divider());
@@ -53,9 +55,12 @@ public class MapActivity extends ArkActivity {
         web.loadUrl("https://" + PackWebClient.HOST + "/" + folder + "/index.html");
         setContentView(root);
         BackCompat.register(this, this::handleBack);
-        if (BuildConfig.DEBUG) web.postDelayed(() -> web.evaluateJavascript(
-            "JSON.stringify({err: document.getElementById('err').textContent, w: innerWidth, h: innerHeight, gl: !!document.createElement('canvas').getContext('webgl2'), bar: document.getElementById('bar').getBoundingClientRect().top})",
-            v -> android.util.Log.i("EstudelyArkWeb", "state " + v)), 10000);
+        if (BuildConfig.DEBUG) web.postDelayed(() -> {
+            if (web == null) return;
+            web.evaluateJavascript(
+                    "JSON.stringify({err: document.getElementById('err').textContent, w: innerWidth, h: innerHeight, gl: !!document.createElement('canvas').getContext('webgl2'), bar: document.getElementById('bar').getBoundingClientRect().top})",
+                    v -> android.util.Log.i("EstudelyArkWeb", "state " + v));
+        }, 10000);
     }
 
     /** Android 8-12 path; Android 13+ back gestures go through BackCompat (OnBackInvokedCallback). */

@@ -34,7 +34,6 @@ public class ImportService extends Service {
     private static volatile String progressText = "";
     private static volatile int progressPercent = -1;
     private static volatile PackImport.Summary lastSummary;
-    private Thread worker;
 
     public static boolean isRunning() {
         return running;
@@ -90,16 +89,15 @@ public class ImportService extends Service {
     }
 
     private Notification note(String text, int pct) {
-        Intent open = new Intent(this, MainActivity.class);
-        PendingIntent content = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent content = NotificationIntents.openMainActivity(this);
         PendingIntent cancel = PendingIntent.getService(this, 1,
                 new Intent(this, ImportService.class).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("Estudely Ark")
+                .setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentIntent(content)
-                .addAction(new Notification.Action.Builder(null, "Cancel", cancel).build())
+                .addAction(new Notification.Action.Builder(null, getString(R.string.cancel), cancel).build())
                 .setOngoing(true);
         if (pct >= 0) b.setProgress(100, pct, false);
         return b.build();
@@ -111,9 +109,9 @@ public class ImportService extends Service {
             return START_NOT_STICKY;
         }
         getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Imports", NotificationManager.IMPORTANCE_LOW));
-        if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, note("Preparing import", -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        else startForeground(NOTIFICATION_ID, note("Preparing import", -1));
+                new NotificationChannel(CHANNEL, getString(R.string.imports), NotificationManager.IMPORTANCE_LOW));
+        if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, note(getString(R.string.prepare_import), -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        else startForeground(NOTIFICATION_ID, note(getString(R.string.prepare_import), -1));
         if (running || intent == null) return START_NOT_STICKY;
         Uri tree = intent.getData();
         String rootExtra = intent.getStringExtra(EXTRA_ROOT);
@@ -124,24 +122,44 @@ public class ImportService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        running = true;
+        LibraryEngine engine = LibraryEngine.get(this);
+        String blocked = null;
+        synchronized (engine) {
+            // Re-check at service admission and reserve the library before the copy worker can start.
+            if (engine.importAllowed()) running = true;
+            else if (PackServerService.isRunning()) blocked = getString(R.string.stop_before_import);
+            else if (engine.isRechecking()) blocked = getString(R.string.check_wait);
+            else if (engine.isMoving() || LibraryMoveService.isRunning()) blocked = getString(R.string.move_wait);
+            else if (!engine.storageAvailable()) blocked = getString(R.string.storage_first);
+            else blocked = getString(R.string.pause_torrent);
+        }
+        if (blocked != null) {
+            if (tree != null) releaseTree(tree);
+            android.widget.Toast.makeText(this, blocked, android.widget.Toast.LENGTH_LONG).show();
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelfResult(startId);
+            return START_NOT_STICKY;
+        }
         cancelRequested = false;
-        progressText = "Preparing import…";
+        progressText = getString(R.string.preparing_import);
         progressPercent = -1;
-        final Uri sourceTree = tree, sourceRoot = root;
-        worker = new Thread(() -> run(sourceTree, sourceRoot, http, ids), "ark-import");
-        worker.start();
+        try {
+            new Thread(() -> run(engine, tree, root, http, ids), "ark-import").start();
+        } catch (RuntimeException | Error e) {
+            finish(tree, null);
+            throw e;
+        }
         return START_NOT_STICKY;
     }
 
     /** Android's foreground-service limit: treat it like Cancel. */
-    @Override public void onTimeout(int startId) {
+    @Override public void onTimeout(int startId, int fgsType) {
         cancelRequested = true;
+        stopSelf();
     }
 
-    private void run(Uri tree, Uri root, String http, ArrayList<String> ids) {
+    private void run(LibraryEngine engine, Uri tree, Uri root, String http, ArrayList<String> ids) {
         PackImport.Summary summary = null;
-        LibraryEngine engine = LibraryEngine.get(this);
         try {
             PackImport.Source source = http != null ? new HttpPackSource(http)
                     : new SafPackSource(this, root != null ? root : tree);
@@ -152,20 +170,21 @@ public class ImportService extends Service {
             java.util.Set<String> chosen = new java.util.HashSet<>(ids);
             java.util.List<PackImport.SubjectPlan> wanted = new java.util.ArrayList<>();
             for (PackImport.SubjectPlan p : plans) if (chosen.contains(p.module.id)) wanted.add(p);
+            engine.prepareImport();
             summary = PackImport.copy(manifest, wanted, source, engine.packDir(), new PackImport.Progress() {
                 private long lastNote;
                 private int lastPercent = -1;
 
                 @Override public void subject(String id, PackImport.Status status) {
                     ModuleCatalog.Module m = engine.catalog.find(id);
-                    progressText = "Copying " + (m == null ? id : m.title) + "…";
+                    progressText = getString(R.string.copy_subject, m == null ? id : m.title(ImportService.this));
                     notifyProgress(-1, false);
                 }
 
                 @Override public void file(String id, String rel, long done, long total) {
                     int pct = total <= 0 ? 0 : (int) Math.min(100, done * 100 / total);
                     progressPercent = pct;
-                    progressText = "Copying " + rel.substring(rel.lastIndexOf('/') + 1) + " (" + pct + "%)";
+                    progressText = getString(R.string.copy_file, rel.substring(rel.lastIndexOf('/') + 1), pct);
                     notifyProgress(pct, false);
                 }
 
@@ -181,19 +200,29 @@ public class ImportService extends Service {
                     getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, note(progressText, pct));
                 }
             }, engine::markImported);
-            if (summary.cancelled) progressText = "Import cancelled";
-            else progressText = summary.imported + " imported";
+            if (summary.cancelled) progressText = getString(R.string.import_cancelled);
+            else progressText = getResources().getQuantityString(R.plurals.imported, summary.imported, summary.imported);
         } catch (Exception e) {
             android.util.Log.w("EstudelyArk", "import failed", e);
             summary = new PackImport.Summary();
             summary.failed = 1;
-            progressText = "Import failed: " + e.getMessage();
+            progressText = getString(R.string.import_error, e.getMessage());
         } finally {
-            running = false;
-            lastSummary = summary;
+            finish(tree, summary);
+        }
+    }
+
+    private void finish(Uri tree, PackImport.Summary summary) {
+        try {
+            if (summary != null) lastSummary = summary;
             if (tree != null) releaseTree(tree);
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf();
+        } finally {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+            } finally {
+                running = false;
+            }
         }
     }
 

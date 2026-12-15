@@ -8,16 +8,55 @@ on:
       ai:
         description: "Also test the AI (downloads the 5.2 GB E4B model)"
         type: boolean
-        default: true
+        default: false
       arm:
         description: "Also test Windows ARM64 (runner may not be available to private repos)"
         type: boolean
         default: false
   push:
-    paths: ["src/**", "scripts/**", ".github/workflows/pack-test.yml"]
+    branches: [main]
+    paths: &pack-paths ["src/**", "scripts/**", "manifest/**", "research/**", "android/app/src/test/resources/MANIFEST.tsv", ".github/workflows/pack-test.yml"]
+  pull_request:
+    paths: *pack-paths
+
+concurrency:
+  group: pack-test-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  AI_FLAG: ${{ (github.event_name != 'workflow_dispatch' || inputs.ai == false) && '--no-ai' || '' }}
+  CI_DOWNLOAD_CACHE: dl-cache
 
 jobs:
+  inputs:
+    name: Prepare shared downloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      key: ${{ steps.plan.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - id: plan
+        run: echo "key=ci-subset-v3-${{ env.AI_FLAG || 'ai' }}-${{ hashFiles('scripts/ci/fetch_subset.py', 'scripts/fetch_mapviewer.sh', 'manifest/*.tsv') }}" >> "$GITHUB_OUTPUT"
+      # Populate the cache once, including on a cold, opt-in AI run. Each OS
+      # checks every downloaded byte again before using it to build a pack.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: downloads
+        with:
+          path: dl-cache
+          key: ${{ steps.plan.outputs.key }}
+          restore-keys: ci-subset-v3-${{ env.AI_FLAG || 'ai' }}-
+          enableCrossOsArchive: true
+      - if: steps.downloads.outputs.cache-hit != 'true'
+        run: scripts/ci/fetch_ci_subset.sh dl $AI_FLAG
+
   test:
+    needs: inputs
     strategy:
       fail-fast: false
       matrix:
@@ -25,31 +64,50 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.name }}
     timeout-minutes: 90
-    env:
-      AI_FLAG: ${{ (github.event_name == 'push' || inputs.ai == false) && '--no-ai' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
 
-      - name: Cache downloads
-        uses: actions/cache@v4
-        with:
-          path: dl
-          key: ci-subset-v1-${{ hashFiles('scripts/ci/fetch_ci_subset.sh', 'scripts/fetch_mapviewer.sh') }}-${{ env.AI_FLAG }}
+      - name: Install pinned torrent tools
+        if: runner.os == 'Linux'
+        run: python -m pip install --require-hashes -r scripts/requirements-torrent.txt
 
-      - name: Fetch test subset
+      # Avoid passing pwsh module paths through Python to Windows PowerShell 5.1.
+      - name: Test pack builder and release inputs offline
+        shell: bash
+        run: python -I -m unittest discover -s scripts/ci
+
+      - name: Test offline place search
+        run: node --test scripts/ci/map_search.test.cjs
+
+      - name: Restore shared downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dl-cache
+          key: ${{ needs.inputs.outputs.key }}
+          enableCrossOsArchive: true
+
+      - name: Verify test subset and repair missing or changed inputs
         shell: bash
         run: scripts/ci/fetch_ci_subset.sh dl $AI_FLAG
 
       - name: Build and sign partial pack (throwaway key)
         shell: bash
         run: |
-          python scripts/make_release_spec.py dl spec.json "CI test build"
-          python scripts/build_pack.py spec.json dl pack
+          python -I scripts/make_release_spec.py dl spec.json "CI test build"
+          python -I scripts/build_pack.py spec.json dl pack
           mkdir -p .ci-key && ssh-keygen -q -t ed25519 -N '' -C ci-throwaway -f .ci-key/key
           sh scripts/sign_manifest.sh .ci-key/key pack
+
+      - name: Build hybrid test torrent
+        if: runner.os == 'Linux'
+        run: python -I scripts/make_torrent.py pack ci.torrent --test
+
+      - name: Verify changed byte and restored pack
+        shell: bash
+        run: python -I scripts/ci/check_changed_byte.py pack
 
       - name: Test (Windows)
         if: runner.os == 'Windows'

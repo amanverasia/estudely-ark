@@ -1,6 +1,5 @@
 package cc.esdy.ark;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -59,11 +58,20 @@ final class PackImport {
         final byte[] bytes;
         final String signature;
         final LinkedHashMap<String, Entry> entries;
+        private final Map<String, List<Entry>> subjects = new HashMap<>();
 
         Manifest(byte[] bytes, String signature, LinkedHashMap<String, Entry> entries) {
             this.bytes = bytes;
             this.signature = signature;
             this.entries = entries;
+            for (Entry e : entries.values()) {
+                String folder = ModuleCatalog.folderOf(e.path);
+                if (folder != null) subjects.computeIfAbsent(folder, ignored -> new ArrayList<>()).add(e);
+            }
+        }
+
+        List<Entry> filesFor(ModuleCatalog.Module m) {
+            return subjects.getOrDefault(m.folder, java.util.Collections.emptyList());
         }
     }
 
@@ -89,9 +97,12 @@ final class PackImport {
     }
 
     /** Where the pack comes from. SAF wraps this on Android; tests use a plain folder. */
-    interface Source {
+    interface Opener {
         InputStream open(String rel) throws IOException;
+    }
 
+    interface Source extends Opener {
+        /** A document provider may return -1 when the length is unknown until EOF. */
         long size(String rel) throws IOException;
 
         boolean exists(String rel) throws IOException;
@@ -123,24 +134,16 @@ final class PackImport {
     // ---- manifest ----
 
     /** Reads MANIFEST.tsv and MANIFEST.tsv.sig (bounded) and verifies the signature with the app's key. */
-    static Manifest readAndVerify(Source src, byte[] releaseKey) throws Exception {
+    static Manifest readAndVerify(Opener src, byte[] releaseKey) throws Exception {
         byte[] bytes = readBounded(src, "MANIFEST.tsv", MAX_MANIFEST_BYTES);
         String sig = new String(readBounded(src, "MANIFEST.tsv.sig", MAX_SIG_BYTES), StandardCharsets.US_ASCII);
         SshSig.verify(bytes, sig, releaseKey, SshSig.NAMESPACE);
         return parse(bytes, sig);
     }
 
-    private static byte[] readBounded(Source src, String rel, int max) throws IOException {
+    private static byte[] readBounded(Opener src, String rel, int max) throws IOException {
         try (InputStream in = src.open(rel)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[1 << 16];
-            int total = 0;
-            for (int n; (n = in.read(buf)) > 0; ) {
-                total += n;
-                if (total > max) throw new IOException(rel + " is larger than expected");
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
+            return BoundedInput.read(in, rel, max);
         }
     }
 
@@ -227,21 +230,10 @@ final class PackImport {
 
     /** Groups the manifest by catalogue subject and checks what is already on this phone. */
     static List<SubjectPlan> plan(Manifest m, ModuleCatalog catalog, File packDir, Source src, Set<String> verified) throws IOException {
-        Map<ModuleCatalog.Module, SubjectPlan> plans = new LinkedHashMap<>();
-        for (ModuleCatalog.Module module : catalog.modules) plans.put(module, new SubjectPlan(module));
-        for (Entry e : m.entries.values()) {
-            ModuleCatalog.Module module = null;
-            for (ModuleCatalog.Module candidate : plans.keySet()) {
-                if (candidate.contains(e.path)) {
-                    module = candidate;
-                    break;
-                }
-            }
-            if (module == null) continue; // not something the app can show or read
-            plans.get(module).files.add(e);
-        }
         List<SubjectPlan> out = new ArrayList<>();
-        for (SubjectPlan p : plans.values()) {
+        for (ModuleCatalog.Module module : catalog.modules) {
+            SubjectPlan p = new SubjectPlan(module);
+            p.files.addAll(m.filesFor(module));
             if (p.files.isEmpty()) continue;
             boolean sourceOk = true;
             for (Entry e : p.files) {
@@ -250,7 +242,11 @@ final class PackImport {
                 if (target.isFile() && target.length() == e.bytes) p.presentFiles++;
                 else p.missingBytes += e.bytes;
                 try {
-                    if (!src.exists(e.path) || src.size(e.path) != e.bytes) sourceOk = false;
+                    if (!src.exists(e.path)) sourceOk = false;
+                    else {
+                        long size = src.size(e.path);
+                        if (size != -1 && size != e.bytes) sourceOk = false;
+                    }
                 } catch (IOException ex) {
                     sourceOk = false;
                 }
@@ -324,7 +320,7 @@ final class PackImport {
         }
         if (!src.exists(e.path)) throw new IOException(e.path + " is missing from the drive");
         long sourceSize = src.size(e.path);
-        if (sourceSize != e.bytes) throw new IOException(e.path + " on the drive is " + sourceSize + " bytes, expected " + e.bytes);
+        if (sourceSize != -1 && sourceSize != e.bytes) throw new IOException(e.path + " on the drive is " + sourceSize + " bytes, expected " + e.bytes);
         File parent = target.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Could not create " + parent.getName());
         File part = new File(parent, target.getName() + ".part");
@@ -410,9 +406,14 @@ final class PackImport {
     }
 
     static String hex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) sb.append(String.format("%02x", b));
-        return sb.toString();
+        String digits = "0123456789abcdef";
+        char[] out = new char[bytes.length * 2];
+        int i = 0;
+        for (byte b : bytes) {
+            out[i++] = digits.charAt((b & 255) >>> 4);
+            out[i++] = digits.charAt(b & 15);
+        }
+        return new String(out);
     }
 
     private static void androidLog(Throwable t) {

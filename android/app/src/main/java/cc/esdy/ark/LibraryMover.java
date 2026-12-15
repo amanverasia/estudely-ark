@@ -39,7 +39,7 @@ final class LibraryMover {
     interface Progress {
         void update(long doneBytes, long totalBytes);
         boolean cancelled();
-        default void phase(String phase) { }
+        default void phase(int label) { }
     }
 
     interface Commit {
@@ -176,9 +176,9 @@ final class LibraryMover {
         Map<String, String> hashes = new HashMap<>();
         long[] done = {0};
         try {
-            progress.phase("Copying");
+            progress.phase(R.string.move_copy);
             copyTree(from, staging, "", hashes, done, total, progress);
-            progress.phase("Checking the copy");
+            progress.phase(R.string.move_check);
             verifyTree(staging, hashes, progress);
             syncDirectories(staging);
             journal.writeHashes(hashes);
@@ -192,7 +192,7 @@ final class LibraryMover {
             } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
         }
-        progress.phase("Finishing");
+        progress.phase(R.string.move_finish);
         commit.run();
         journal.write(Phase.DELETE, from, to);
         deleteTree(from);
@@ -221,14 +221,14 @@ final class LibraryMover {
         String result;
         if (active.equals(to)) {
             // COPY here means the durable switch happened just before the process died; DELETE is the usual case.
-            verifyActive(journal, to);
+            verifyActive(journal, to, from);
             deleteTree(from);
             deleteTree(staging);
             result = "finished moving the library";
         } else {
             // Before the switch only staging can be incomplete. A renamed target must have hashes; use them to
             // prove the active source is intact before deleting that alternate complete copy.
-            if (to.exists()) verifyActive(journal, from);
+            if (to.exists()) verifyActive(journal, from, to);
             deleteTree(staging);
             deleteTree(to);
             result = "an interrupted move was undone; the library stayed where it was";
@@ -237,12 +237,31 @@ final class LibraryMover {
         return result;
     }
 
-    private static void verifyActive(Journal journal, File active) throws IOException {
+    private static void verifyActive(Journal journal, File active, File alternate) throws IOException {
         Map<String, String> hashes = journal.readHashes();
         if (hashes == null) throw new IOException("the copied-file hashes are unavailable; no files were deleted");
         try {
+            if (!Files.notExists(alternate.toPath(), LinkOption.NOFOLLOW_LINKS))
+                requireRecordedFiles(alternate, "", hashes);
+            // An empty library also produces a zero-byte record. Prove both trees contain no files.
+            if (hashes.isEmpty()) requireRecordedFiles(active, "", hashes);
             verifyTree(active, hashes, null);
         } catch (InterruptedException impossible) { throw new IOException(impossible); }
+    }
+
+    // A truncated journal can still contain valid rows. Never discard an unrecorded file.
+    // DELETE may already have removed some files from the old library.
+    private static void requireRecordedFiles(File dir, String prefix, Map<String, String> hashes) throws IOException {
+        rejectSymlink(dir);
+        File[] children = dir.listFiles();
+        if (children == null) throw new IOException("cannot read " + dir);
+        for (File child : children) {
+            rejectSymlink(child);
+            String path = prefix + child.getName();
+            if (child.isDirectory()) requireRecordedFiles(child, path + "/", hashes);
+            else if (!hashes.containsKey(path))
+                throw new IOException("missing move record for " + path + "; no files were deleted");
+        }
     }
 
     private static void copyTree(File src, File dst, String rel, Map<String, String> hashes, long[] done, long total,
@@ -270,7 +289,7 @@ final class LibraryMover {
                 }
                 ((FileOutputStream) o).getFD().sync();
             }
-            hashes.put(r, hex(md.digest()));
+            hashes.put(r, PackImport.hex(md.digest()));
         }
     }
 
@@ -314,16 +333,10 @@ final class LibraryMover {
         MessageDigest md = sha256();
         byte[] buf = new byte[1 << 20];
         try (InputStream in = new FileInputStream(f)) { for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n); }
-        return hex(md.digest());
+        return PackImport.hex(md.digest());
     }
 
     private static MessageDigest sha256() {
         try { return MessageDigest.getInstance("SHA-256"); } catch (Exception e) { throw new IllegalStateException(e); }
-    }
-
-    private static String hex(byte[] d) {
-        StringBuilder sb = new StringBuilder();
-        for (byte b : d) sb.append(String.format("%02x", b));
-        return sb.toString();
     }
 }

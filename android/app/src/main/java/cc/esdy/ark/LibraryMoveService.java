@@ -14,6 +14,9 @@ import java.io.File;
 
 /** Keeps a long SD-card copy alive while the user leaves the settings screen. */
 public class LibraryMoveService extends Service {
+    private static final int NOTIFICATION_ID = 5;
+    private static final String CHANNEL = "library_moves";
+    private volatile boolean timedOut;
     private static final String TARGET = "target";
     private static volatile boolean running, cancelRequested;
     private static volatile long done, total;
@@ -37,9 +40,9 @@ public class LibraryMoveService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     private Notification note(String text, int percent) {
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder n = new Notification.Builder(this, DownloadService.CHANNEL)
-                .setContentTitle("Moving your library")
+        PendingIntent open = NotificationIntents.openMainActivity(this);
+        Notification.Builder n = new Notification.Builder(this, CHANNEL)
+                .setContentTitle(getString(R.string.move_title))
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentIntent(open)
@@ -51,16 +54,21 @@ public class LibraryMoveService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (running || intent == null || intent.getStringExtra(TARGET) == null) return START_NOT_STICKY;
         getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(DownloadService.CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW));
+                new NotificationChannel(CHANNEL, getString(R.string.move_channel), NotificationManager.IMPORTANCE_LOW));
         if (android.os.Build.VERSION.SDK_INT >= 29)
-            startForeground(3, note("Preparing", -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        else startForeground(3, note("Preparing", -1));
+            startForeground(NOTIFICATION_ID, note(getString(R.string.preparing), -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        else startForeground(NOTIFICATION_ID, note(getString(R.string.preparing), -1));
+        if (running) return START_NOT_STICKY;
+        if (intent == null || intent.getStringExtra(TARGET) == null) {
+            stopSelfResult(startId);
+            return START_NOT_STICKY;
+        }
+        timedOut = false;
         running = true;
         cancelRequested = false;
         done = total = 0;
-        phase = "Preparing";
+        phase = getString(R.string.preparing);
         lastPercent = -1;
         File target = new File(intent.getStringExtra(TARGET));
         new Thread(() -> move(target), "library-move").start();
@@ -79,20 +87,20 @@ public class LibraryMoveService extends Service {
                     if (percent != lastPercent && (percent % 5 == 0 || now - lastNotification > 3000)) {
                         lastPercent = percent;
                         lastNotification = now;
-                        getSystemService(NotificationManager.class).notify(3, note(phase + " · " + percent + "%", percent));
+                        getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, note(phase + " · " + percent + "%", percent));
                     }
                 }
                 @Override public boolean cancelled() { return cancelRequested || Thread.currentThread().isInterrupted(); }
-                @Override public void phase(String next) {
-                    phase = next;
-                    getSystemService(NotificationManager.class).notify(3, note(next, -1));
+                @Override public void phase(int label) {
+                    phase = getString(label);
+                    getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, note(phase, -1));
                 }
             });
-            result = "Library moved to " + engine.storageName() + ". Everything was checked before the old copy was removed.";
+            result = getString(R.string.move_complete, engine.storageName());
         } catch (InterruptedException e) {
-            result = cancelRequested ? "Move cancelled. Your library stayed where it was." : "Move interrupted. Your library stayed where it was.";
+            if (!timedOut) result = cancelRequested ? getString(R.string.move_cancelled) : getString(R.string.move_interrupted);
         } catch (Exception e) {
-            result = "Could not move the library: " + (e.getMessage() == null ? e.toString() : e.getMessage());
+            result = getString(R.string.move_failed, e.getMessage() == null ? e.toString() : e.getMessage());
         } finally {
             running = false;
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -101,8 +109,10 @@ public class LibraryMoveService extends Service {
     }
 
     @Override public void onTimeout(int startId, int fgsType) {
+        timedOut = true;
         cancelRequested = true;
-        result = "Android's background time limit stopped the move. Open Estudely Ark to finish or undo it safely.";
+        result = getString(R.string.move_limit);
+        stopSelf();
     }
 
     @Override public void onDestroy() {

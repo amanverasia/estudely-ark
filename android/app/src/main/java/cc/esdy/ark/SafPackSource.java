@@ -156,12 +156,13 @@ final class SafPackSource implements PackImport.Source {
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, key);
         try (Cursor c = resolver.query(childrenUri, COLUMNS, null, null, null)) {
             if (c != null) {
+                int sizeColumn = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
                 while (c.moveToNext()) {
                     String id = c.getString(0);
                     String name = c.getString(1);
                     String type = c.getString(2);
                     boolean directory = DocumentsContract.Document.MIME_TYPE_DIR.equals(type);
-                    long size = c.isNull(3) ? -1 : c.getLong(3);
+                    long size = sizeColumn < 0 || c.isNull(sizeColumn) ? -1 : c.getLong(sizeColumn);
                     if (id != null && name != null) {
                         children.put(name, new Child(
                                 DocumentsContract.buildDocumentUriUsingTree(tree, id), directory, size));

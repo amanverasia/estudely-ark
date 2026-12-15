@@ -1,8 +1,8 @@
 # Estudely Ark: Scope
 
-Status: v0.9, 9 December 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1, 2.1.1 and 2.1.2 released on GitHub 18 Nov 2026; 2.1.3, 2.2 and 2.2.1 released on GitHub 8 Dec 2026; 2.3 and 2.3.1 released on GitHub 9 Dec 2026; Google Play live (https://play.google.com/store/apps/details?id=cc.esdy.ark); F-Droid planned for early 2027.** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
+Status: v0.9, 15 December 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1, 2.1.1 and 2.1.2 released on GitHub 18 Nov 2026; 2.1.3, 2.2 and 2.2.1 released on GitHub 8 Dec 2026; 2.3 and 2.3.1 released on GitHub 9 Dec 2026; [2.4](publishing/release-notes-v2.4.md) on GitHub 15 Dec 2026; Google Play live (https://play.google.com/store/apps/details?id=cc.esdy.ark); F-Droid planned for early 2027 (merge request 57820 closed unmerged 24 Nov 2026; re-open after mid-Feb 2027).** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
 
-This document says what we are building, in what order, and what "done" means. It replaces the earlier brief's "proposals" where Aman has since decided. Exact byte figures live in [`manifest/candidates.tsv`](../manifest/candidates.tsv). This file only summarises them.
+This document says what we are building, in what order, and what "done" means. It replaces the earlier brief's "proposals" where Aman has since decided. Section 4 distinguishes recorded candidate sizes from the byte counts in the shipped v1 manifest.
 
 ## 1. Goal
 
@@ -26,12 +26,13 @@ It is **not** a hotspot appliance, a Raspberry Pi build or a new internet servic
 | Order | Desktop pack and torrent first; Android app second; mesh/radio third | 14 Nov 2026 |
 | Mobile | Android app that downloads modules, reads them and seeds (with user permission for Wi-Fi/mobile data). iOS is read-and-import only | 14 Nov 2026 |
 | iFixit | Included as a separate optional Extras module in the same torrent (3.57 GB) | 16 Nov 2026 |
-| Desktop map detail | Zoom 14, every street (about 2.6 GB) | 16 Nov 2026 |
+| Desktop map detail | Zoom 14, every street | 16 Nov 2026 |
 | Health depth | Full text-only Wikipedia Medicine (1.05 GB) replaces the mini edition | 16 Nov 2026 |
-| Education | OpenStax sets A (school basics) + B (nursing) + C (life and work) and LibreTexts K-12, about 1.65 GB | 16 Nov 2026 |
+| Education | OpenStax sets A (school basics) + B (nursing) + C (life and work) and LibreTexts K-12 | 16 Nov 2026 |
 | Internet Archive | Yes, but as the very last step, after the release is final and Aman approves the upload | 16 Nov 2026 |
 | Signing key | Aman creates it on their own machine just before the first public release | 16 Nov 2026 |
 | Internet sharing | Stays with BitTorrent (swarm, always-on seeder, Internet Archive web seed). No second internet transfer path (Tailcat, magic-wormhole and similar relay-based tools considered and dropped). Phone-to-phone sharing is for the offline, same-place case only; next step is a local hotspot + QR code flow | 9 Dec 2026 |
+| QR sharing (future) | Phone-to-phone sharing may move to one QR code plus a local-only hotspot (no router needed). Camera, Nearby devices (Android 13+) and location (Android 8-12) permissions are acceptable, requested only when the user shares or receives, each after an in-app explanation. Phones without the app should be able to get the APK from the sharing phone (Wi-Fi QR code plus a browser download page). Prototype and real-phone tests later, not scheduled | 9 Dec 2026 |
 
 ## 3. Phases
 
@@ -63,22 +64,22 @@ Out of scope for v1:
 - Seeds in the background with explicit user settings: Wi-Fi only / mobile data allowed, charging only, storage cap.
 - **Local sharing** matters more than internet seeding once the internet is gone: phone-to-phone over Wi-Fi Direct / hotspot, and acting as a local library server. Sharing over the internet stays BitTorrent's job (decision, 9 Dec 2026).
 - Verifies every module against the signed manifest, whatever channel it came from.
-- The APK ships inside the pack and on the local server, so it can spread without Play Store.
+- Install Estudely Ark from [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or download a signed APK from [GitHub releases](https://github.com/amanverasia/estudely-ark/releases/latest). An F-Droid listing is planned for early 2027. The v1 pack bundles only the Kiwix and Organic Maps APKs. The local sharing server serves library content. Offline sharing of the Estudely Ark APK is tracked in [the phone-to-phone sharing plan](PHONE-TO-PHONE.md) (issue #20).
 - iOS: read and import only. iOS suspends background networking and Apple has historically rejected BitTorrent clients.
 
 **Decided 17 Nov 2026 (Aman), after the prototype (see PROTOTYPE-RESULTS):**
 - App ID `cc.esdy.ark` (matches ark.esdy.cc). Built on libkiwix + libtorrent4j; downloads the existing v1 torrent, so no re-release is needed.
 - The library stays private to the app (app storage). Sharing with file managers or the Kiwix app can come later.
-- Seeding: only on Wi-Fi and while charging, in short sessions inside a foreground service (Android freezes background apps and caps `dataSync` services at about 6 hours a day), with an on/off switch. Downloads also run in a foreground service.
+- Optional background seeding runs in short scheduled sessions while charging on an unmetered network. Nearby sharing runs separately when the user starts it. Downloads also run in a foreground service.
 - Maps: our own India vector map (the desktop `india.pmtiles` with the same viewer and place search), not Organic Maps. No turn-by-turn directions at first. The torrent's `Android-Organic-Maps` folder is simply not selected.
-- Release order: v2.0 = pick modules, download, verify, read (ZIM, PDF), map, seed; **v2.1 = SD-card storage (changed and approved by Aman on 17 Nov)**. Phone-to-phone sharing and acting as a library server remain later work, as does AI.
+- Release order: v2.0 = pick modules, download, verify, read (ZIM, PDF), map, seed; **v2.1 = SD-card storage (changed and approved by Aman on 17 Nov)**. Version 2.2 added phone-to-phone copying, local file serving and drive imports. AI remains desktop-only.
 - First fixes from the prototype: libtorrent4j drops trackers and web seeds (fixed in the prototype); the Internet Archive web seed fails over HTTPS on Android (fixed: the app fetches it with Android's HTTPS).
 - Downloads wait for Wi-Fi unless the user ticks "Download over mobile data too" (off by default). Sharing is off by default.
 
-**v2.0 released on GitHub 17 Nov 2026** (https://github.com/amanverasia/estudely-ark/releases/tag/v2.0; signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`). **v2.0.1 released 17 Nov 2026** (Bookshelf redesign, https://github.com/amanverasia/estudely-ark/releases/tag/v2.0.1). Google Play is live (https://play.google.com/store/apps/details?id=cc.esdy.ark). F-Droid submission: merge request 57820, pipeline green, awaiting review.
+**v2.0 released on GitHub 17 Nov 2026** (https://github.com/amanverasia/estudely-ark/releases/tag/v2.0; signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`). **v2.0.1 released 17 Nov 2026** (Bookshelf redesign, https://github.com/amanverasia/estudely-ark/releases/tag/v2.0.1). Google Play is live (https://play.google.com/store/apps/details?id=cc.esdy.ark). F-Droid: merge request 57820 (submitted 17 Nov 2026, pipeline green) was closed unmerged on 24 Nov 2026; re-open after mid-Feb 2027, once the app meets the 3+ months of active development in F-Droid inclusion policy (see [publishing/CHECKLIST.md](publishing/CHECKLIST.md), section 4).
 
 **v2.0 status (17 Nov 2026), emulator and Pixel 9a (Android 17):** done and tested: module picker with sizes and free-space check, foreground download service, Wi-Fi-only downloads, web-seed fallback, signature + SHA-256 verification with the built-in key, ZIM reader with full-text search, PDF viewer, offline India map with place search, sharing on Wi-Fi while charging (JobScheduler). Details and the bugs fixed on the way: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md).
-Done since: release build (`cc.esdy.ark`, per-ABI + universal APKs and a Play bundle, debug hooks inert), reproducible builds (F-Droid's build of each tag matches the signed APKs), signing on a Mac, `onTimeout` handling, a real upload test, app icon and store listing, the 2.0.1 bookshelf redesign, Google Play publishing. Still open for v2: F-Droid review (merge request 57820); a full multi-GB download on a real phone.
+Done since: release build (`cc.esdy.ark`, per-ABI + universal APKs and a Play bundle, debug hooks inert), reproducible builds (verified with F-Droid for 2.0), signing on a Mac, `onTimeout` handling, a real upload test, app icon and store listing, the 2.0.1 bookshelf redesign, Google Play publishing. Still open for v2: F-Droid listing (merge request 57820 closed unmerged on 24 Nov 2026; re-open after mid-Feb 2027); a full multi-GB download on a real phone.
 
 ### Android design update (approved 17 Nov 2026)
 
@@ -100,36 +101,48 @@ LoRa (Meshtastic) carries about 1 kbps raw. Sending Simple Wikipedia over it wou
 
 ## 4. v1 content and budget
 
-Sizes in decimal GB (1 GB = 10^9 bytes). "Measured" means exact byte counts from the upstream server or API, not downloaded and checked yet.
+Sizes use decimal GB (1 GB = 10^9 bytes). The shipped sizes below sum the file rows in the [v1.0 pack manifest](../android/app/src/test/resources/MANIFEST.tsv). The site rounds the same module sizes to one decimal place and the full pack to a whole GB.
 
-### Core (target was about 10 GB; now about 13.9 GB after the map, health and education choices)
+### Shipped core
 
-| Module | Contents | Size | Basis |
-|---|---|---:|---|
-| 01 General Knowledge | Simple English Wikipedia with images (2026-09), CIA World Factbook | 3.53 GB | measured |
-| 02 Health & Sanitation | All 16 English Hesperian books (432 chapter PDFs); Wikipedia Medicine (full, no images); zimgit medicine, water, post-disaster; 8 OpenStax nursing textbooks | 2.60 GB | Hesperian estimated from ETags, rest measured |
-| 03 Food & Growing | zimgit food preparation, Gardenology | 0.21 GB | measured |
-| 04 Repair & Practical | Appropedia, zimgit knots, Restarters repair wiki | 0.63 GB | measured |
-| 05 Maps | Organic Maps India, all 34 regions + world base maps (for phones), data version 261110 to match the bundled app | 1.66 GB | app's own index, checked |
-| 05 Maps (desktop) | Protomaps India vector tiles, zoom 14 (every street), viewed in browser | about 2.6 GB | dry-run extract |
-| 06 Education & Books | PhET simulations, Wikipedia maths/physics/chemistry (mini), LibreTexts K-12, 10 OpenStax textbooks (maths, science, economics, psychology, writing, Python). Gutenberg left out (smallest useful archive 1.2 GB) | 1.40 GB | measured |
-| 07 Computing | DevDocs (Python, HTML, CSS, JS, DOM, Git, SQLite, Bash, man, HTTP, Markdown, C), freeCodeCamp, Arch Wiki | 0.11 GB | measured |
-| Shared-Readers | Kiwix desktop/server for all platforms, Kiwix Android, Organic Maps APK | 0.72 GB | measured |
-| **Core total** | | **13.53 GB** | measured on the v1.0 build |
+| Module | Contents | Bytes | Size |
+|---|---|---:|---:|
+| 01 General Knowledge | Simple English Wikipedia with images (2026-09), CIA World Factbook | 3,528,411,086 | 3.53 GB |
+| 02 Health & Sanitation | All 16 English Hesperian books (432 chapter PDFs), full text-only Wikipedia Medicine, zimgit medicine, water and post-disaster, 8 OpenStax nursing textbooks | 2,594,586,564 | 2.59 GB |
+| 03 Food & Growing | zimgit food preparation, Gardenology | 210,322,003 | 0.21 GB |
+| 04 Repair & Practical | Appropedia, zimgit knots, Restarters repair wiki | 626,631,119 | 0.63 GB |
+| 05 Maps (phone) | Organic Maps India, all 34 regions and world base maps, data version 261110 | 1,662,195,886 | 1.66 GB |
+| 05 Maps (desktop) | Protomaps India vector tiles, zoom 14, with browser viewer and place search | 2,642,565,472 | 2.64 GB |
+| 05 Maps (combined) | Phone and desktop files | 4,304,761,358 | 4.30 GB |
+| 06 Education & Books | PhET simulations, Wikipedia maths/physics/chemistry (mini), LibreTexts K-12, 10 OpenStax textbooks | 1,398,849,976 | 1.40 GB |
+| 07 Computing | DevDocs, freeCodeCamp, Arch Wiki | 111,117,084 | 0.11 GB |
+| Shared-Readers | Kiwix desktop/server, Kiwix Android, Organic Maps APK | 751,194,511 | 0.75 GB |
+| Pack-root files listed in the manifest | Credits, instructions and launchers | 57,182 | <0.01 GB |
+| **Shipped core total** | **Seven core modules, shared readers and listed pack-root files** | **13,525,930,883** | **13.53 GB** |
 
-The maps module alone is about 4.7 GB. That's well over the brief's 1 GB, because Aman chose full India at full street detail. Health is about 2.1 GB because Aman chose the full medical encyclopedia.
+### Shipped optional modules
 
-### Optional modules
+| Module | Bytes | Size |
+|---|---:|---:|
+| AI runner (unpacked llama.cpp builds and instructions) | 824,189,192 | 0.82 GB |
+| Gemma 4 E4B + image/audio projector | 6,146,493,536 | 6.15 GB |
+| Gemma 4 12B + image/audio projector | 7,150,994,912 | 7.15 GB |
+| Extras: iFixit | 3,570,695,757 | 3.57 GB |
+| Extras: Energypedia | 799,712,780 | 0.80 GB |
 
-| Module | Size | Basis |
-|---|---:|---|
-| AI runner (llama.cpp, CPU and Vulkan builds for all six desktop targets) | 0.24 GB | measured |
-| Gemma 4 E4B + image/audio projector | 6.15 GB | measured, sha256 known |
-| Gemma 4 12B + image/audio projector | 7.15 GB | measured, sha256 known |
-| Extras: iFixit (repair guides), optional module | 3.57 GB | measured |
-| Extras: Energypedia | 0.80 GB | measured |
+| Shipped totals | Bytes | Size |
+|---|---:|---:|
+| Core and both AI models with runner | 27,647,608,523 | 27.65 GB |
+| All manifest-listed files, including both Extras | 32,018,017,060 | 32.02 GB |
+| Full torrent payload with manifest, signature and public key | 32,018,185,389 | 32.02 GB |
 
-**Complete collection without Extras: 27.65 GB.** With both Extras: 32.02 GB (v1.0 build, verified 16 Nov 2026). Everyone picks modules, so nobody has to take it all.
+The manifest lists 1,119 files. The torrent contains 1,122 real files after adding `MANIFEST.tsv`, `MANIFEST.tsv.sig` and `KEYS/allowed_signers` (168,329 bytes combined). Its 360,268,627 bytes of hybrid torrent padding are separate. The site reports the real payload size. For AI, the site's two sizes each include the runner and one model.
+
+### Recorded candidates
+
+[Candidate sizes](../manifest/candidates.tsv) are upstream measurements and estimates used for planning. The recorded `core` rows sum to **13,462,721,143 bytes (13.46 GB)**, `core` + `ai` to **27,000,538,167 bytes (27.00 GB)**, and `core` + `ai` + `extra` to **31,370,946,704 bytes (31.37 GB)**. The candidate sum uses the recorded map extract and reader downloads and counts the compressed AI runner archives (240,328,576 bytes, 0.24 GB). The shipped manifest counts the assembled maps and readers, unpacked runner files and instructions, and pack-root files.
+
+The `alt` tier records backups for future release planning. Both release generators report each `alt` item on stderr and exclude it from the download list and build spec. Wikipedia Medicine mini stays in `alt` as a smaller backup. The v1 release ships the full text-only edition.
 
 ### Compression
 
@@ -140,20 +153,20 @@ The maps module alone is about 4.7 GB. That's well over the brief's 1 GB, becaus
 | Platform | Library reader | Maps | AI runner |
 |---|---|---|---|
 | Windows x64 | Kiwix Desktop + kiwix-serve | Browser map viewer | llama.cpp CPU / Vulkan |
-| Windows ARM64 | kiwix-serve x64 under emulation (unverified) | Browser map viewer | llama.cpp CPU / Vulkan ARM64 |
+| Windows ARM64 | kiwix-serve x64 under emulation (tested in CI) | Browser map viewer | llama.cpp CPU / Vulkan ARM64 |
 | macOS Apple Silicon | Kiwix macOS app + kiwix-serve | Browser map viewer | llama.cpp (Metal) |
 | macOS Intel | Kiwix macOS app + kiwix-serve | Browser map viewer | llama.cpp |
 | Linux x64 | Kiwix AppImage + kiwix-serve | Browser map viewer | llama.cpp CPU / Vulkan |
 | Linux ARM64 | kiwix-serve | Browser map viewer | llama.cpp CPU / Vulkan |
-| Android | Kiwix APK | Organic Maps APK + India files | v2 app |
+| Android | Kiwix APK or the Ark app | Organic Maps APK for routing, Ark viewer for place search | No bundled Android AI runner |
 
-Every cell is **untested** until Phase D records a pass. Publish only tested configurations. Do not guess minimum RAM for the models; measure it.
+The table lists available software. [Test results](PROTOTYPE-RESULTS.md) cover Apple Silicon and Linux ARM64 prototypes and partial packs on Windows x64, Windows ARM64 and Linux x64. Those runs do not establish support for every GPU or model. Intel Mac and the separate Android APK installation steps remain unverified.
 
 ## 6. Integrity and signing
 
 - Every release has `MANIFEST.tsv`: path, bytes, SHA-256 for every file.
 - The manifest is signed with the project's Ed25519 key (`ssh-keygen -Y sign`, because OpenSSH ships with Windows 10+, macOS and Linux; minisign is the fallback). The result is `MANIFEST.tsv.sig`.
-- The public key is printed in `README.txt`, `START-HERE.html`, the release page and on paper.
+- The pack includes the public key in `KEYS/allowed_signers`. Verify prints the fingerprint of that key. Compare it with the expected fingerprint published outside the pack in the project site's [Check your copy](https://ark.esdy.cc/#verify) section. For offline verification, use a trusted copy of that fingerprint, such as a printed card.
 - Verification instructions are given for every platform. The v2 app verifies automatically.
 - Aman holds the private key offline, with a paper/offline backup. Never in the repo or the pack.
 
@@ -170,9 +183,9 @@ Why: a torrent only proves your copy matches *that torrent*. It doesn't prove th
 
 Partial seeders (one module only) are welcome and counted separately from full seeds.
 
-## 8. Definition of done for v1
+## 8. Original v1 acceptance criteria
 
-Tested on a clean profile, offline, for every platform marked supported:
+The following were the targets for clean-profile offline testing. See [recorded results](PROTOTYPE-RESULTS.md) for completed checks and section 10 for gaps.
 - `START-HERE.html` opens and every link resolves locally.
 - Content in every module can be found and read; Wikipedia search works in the bundled reader.
 - The local library server starts with one action and is reachable from a second device.
@@ -180,13 +193,13 @@ Tested on a clean profile, offline, for every platform marked supported:
 - Each model starts independently via its launcher with no network access; RAM, speed and context are recorded.
 - `MANIFEST.tsv.sig` verifies with the documented commands.
 - Torrent tests between two independent clients: select one module, interrupt and resume, force recheck, upload a module to a second client.
-- Every number in public copy matches the final manifest.
+- Published pack sizes reconcile with the final manifest and torrent metadata at the displayed precision.
 
-## 9. Open decisions (Aman)
+## 9. Publishing decisions and remaining content
 
 - **Google Play:** Live at https://play.google.com/store/apps/details?id=cc.esdy.ark using Aman's own app signing key (`9cf9432f…447d`); new releases upload `.aab` bundles via Play Console (`docs/publishing/CHECKLIST.md`).
 - Decided 17 Nov 2026: name Estudely Ark, icon (serif A over an ark hull), channels GitHub releases + F-Droid + Google Play, public repository `amanverasia/estudely-ark` (GPL-3.0-or-later), APK signing key kept by Aman.
-- Later: the OpenStax and Gutenberg picks once sized.
+- The v1 pack includes 18 OpenStax books. Gutenberg selections remain under consideration.
 
 ## 10. Known risks and unverified items
 
@@ -199,7 +212,7 @@ Tested on a clean profile, offline, for every platform marked supported:
 - **Kiwix macOS app:** the `.dmg` is only 6 MB. Confirm in the prototype that it is self-contained.
 - **Windows ARM64:** no native Kiwix build; relies on x64 emulation.
 - **Non-commercial content (checked 16 Nov):** Hesperian books, PhET simulations (CC BY-NC 4.0 in every sim file) and iFixit (CC BY-NC-SA) may only be shared non-commercially. Fine for a free pack; the v2 app listing must be free and ad-free.
-- **Hesperian:** sizes are estimates (no Content-Length served), 2 of 434 files unsized. Hesperian asks that people who can afford it buy the books; the pack should credit and link them.
+- **Hesperian:** The upstream list had 434 links. Two back-matter files returned 404, leaving 432 shipped PDFs. Planning sizes use ETag estimates. The signed file list records exact sizes. See `CREDITS.txt` for attribution.
 - **zimgit packs:** contents not yet reviewed for quality or duplication.
 - **Simple Wikipedia** shrank from 3.50 GB (June) to 3.12 GB (September). Check what changed before choosing.
 - **llama.cpp** builds daily and published `v1.0.0` on 13 Nov 2026 with no binaries attached yet. Pin one tested build.

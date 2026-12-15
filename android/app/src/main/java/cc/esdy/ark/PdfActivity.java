@@ -1,5 +1,7 @@
 package cc.esdy.ark;
 
+import cc.esdy.ark.ui.ArkUi;
+
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -27,6 +29,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Shows a PDF with Android's built-in renderer, one page per row. Pages render on a background thread.
@@ -38,46 +41,110 @@ public class PdfActivity extends ArkActivity {
     static final float MIN_ZOOM = 1f, MAX_ZOOM = 3f;
     /** Widest bitmap rendered (px). Beyond this, a zoomed page is scaled up from this size to limit memory. */
     static final int MAX_RENDER_WIDTH = 2048;
+    /** Tallest bitmap rendered (px), staying within typical Canvas/GPU texture limits. */
+    static final int MAX_RENDER_HEIGHT = 4096;
+    /** Maximum pixels per ARGB_8888 page bitmap (~24 MiB) so tall pages cannot OOM-crash the process. */
+    static final long MAX_RENDER_PIXELS = 6_291_456L;
+    static final long MAX_CACHE_BYTES = 48L * 1024 * 1024;
+    /** Assumed page height/width (A4) for a page whose real aspect has not loaded yet. */
+    static final float DEFAULT_ASPECT = 1.414f;
 
-    private PdfRenderer renderer;
+    private volatile PdfRenderer renderer;
     private ParcelFileDescriptor fd;
     private ListView pages;
     private ZoomScroller scroller;
     private TextView pageCount;
     private View previous, next, zoomOut, zoomIn;
     private ArkUi ui;
-    private String path;
+    private PdfTools tools;
+    private String positionKey, packName;
     private float zoom = 1f;
     private int viewportWidth;
     /** Page to jump to once the list has its real width; -1 when there is none to restore. */
     private int restorePage = -1;
-    private float[] aspect; // page height / width, filled lazily
+    // ListView fills space above short final pages. Remember an explicit jump until the user scrolls.
+    private int jumpTarget = -1;
+    /** Total pages, read once at open so the UI thread never calls into the renderer. */
+    private int totalPages;
+    /** Page height/width per page, filled on the render thread. */
+    private AspectCache aspects;
+    /** Set in onDestroy; queued render work checks it and bails out instead of touching a closing renderer. */
+    private volatile boolean destroyed;
+    /**
+     * Guards PdfRenderer calls, which are confined to the render thread. The UI thread never takes
+     * this lock, so a long rasterization can never freeze scrolling or leaving the screen.
+     */
+    private final Object renderLock = new Object();
     private final ExecutorService renderThread = Executors.newSingleThreadExecutor();
     private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(cacheBytes()) {
         @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount(); }
     };
 
+    static int cacheBytesForHeap(long maxHeapBytes) {
+        if (maxHeapBytes <= 0) return 4 * 1024 * 1024;
+        return (int) Math.max(4L * 1024 * 1024, Math.min(maxHeapBytes / 8, MAX_CACHE_BYTES));
+    }
+
     private static int cacheBytes() {
-        return (int) Math.min(Runtime.getRuntime().maxMemory() / 4, 96L * 1024 * 1024);
+        return cacheBytesForHeap(Runtime.getRuntime().maxMemory());
+    }
+
+    /**
+     * Page height/width cache. Each method holds the lock only for the array access -- never during a
+     * renderer call -- so the UI thread can read a cached (or missing) aspect while a page rasterizes.
+     */
+    static final class AspectCache {
+        private final float[] values; // page height / width, 0 when not loaded yet
+        private final boolean[] requested;
+
+        AspectCache(int count) {
+            values = new float[Math.max(0, count)];
+            requested = new boolean[values.length];
+        }
+
+        float get(int i) {
+            synchronized (this) { return i >= 0 && i < values.length ? values[i] : 0f; }
+        }
+
+        void put(int i, float v) {
+            synchronized (this) { if (i >= 0 && i < values.length) values[i] = v; }
+        }
+
+        /** Marks page i as fetch-requested; true only for the first caller, so each page is fetched once. */
+        boolean claim(int i) {
+            synchronized (this) {
+                if (i < 0 || i >= values.length || requested[i] || values[i] != 0f) return false;
+                requested[i] = true;
+                return true;
+            }
+        }
+    }
+
+    static float pageAspect(int pageWidth, int pageHeight) {
+        return pageWidth > 0 && pageHeight > 0 ? (float) pageHeight / pageWidth : DEFAULT_ASPECT;
     }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ui = new ArkUi(this);
         ui.applyWindow(this);
-        path = getIntent().getStringExtra("path");
+        cache.resize(Math.min(cacheBytes(), AppSettings.Limit.PDF_CACHE_MIB.get(this) * 1024 * 1024));
+        String path = getIntent().getStringExtra("path");
+        packName = LibraryEngine.get(this).packDir().getName();
+        positionKey = PdfPositions.key(path, packName);
+        if (b != null) zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, b.getFloat("zoom", 1f)));
         File f = new File(path);
         setTitle(f.getName());
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
-        MainActivity.edgeToEdge(this, root);
+        ArkUi.edgeToEdge(root);
         LinearLayout toolbar = ui.row();
-        toolbar.setPadding(ui.dp(8), ui.dp(3), ui.dp(22), ui.dp(3));
-        toolbar.addView(ui.iconButton("back", "Back to subject", v -> finish()));
-        TextView heading = ui.text(ModuleActivity.label(f), 14, ui.ink, true);
+        toolbar.setPaddingRelative(ui.dp(8), ui.dp(3), ui.dp(22), ui.dp(3));
+        toolbar.addView(ui.iconButton("back", getString(R.string.to_subject), v -> finish()));
+        TextView heading = ui.heading(ModuleActivity.label(f), 14);
         heading.setMaxLines(2);
         heading.setEllipsize(TextUtils.TruncateAt.END);
-        heading.setPadding(ui.dp(4), 0, 0, 0);
+        heading.setPaddingRelative(ui.dp(4), 0, 0, 0);
         toolbar.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(toolbar);
         setContentView(root);
@@ -85,12 +152,16 @@ public class PdfActivity extends ArkActivity {
             fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
             renderer = new PdfRenderer(fd);
         } catch (Exception e) {
-            TextView error = ui.text("Could not open " + f.getName() + ": " + e.getMessage(), 14, ui.ink, false);
+            TextView error = ui.text(getString(R.string.open_error, f.getName(), e.getMessage()), 14, ui.ink, false);
             error.setPadding(ui.dp(22), ui.dp(20), ui.dp(22), ui.dp(20));
             root.addView(error);
             return;
         }
-        aspect = new float[renderer.getPageCount()];
+        totalPages = renderer.getPageCount();
+        aspects = new AspectCache(totalPages);
+        tools = new PdfTools(this, ui, f, totalPages, this::jump);
+        toolbar.addView(ui.iconButton("outline", getString(R.string.pdf_outline), v -> tools.outline()));
+        toolbar.addView(ui.iconButton("text", getString(R.string.pdf_text), v -> tools.text(currentPage())));
 
         pages = new ListView(this);
         pages.setDivider(new ColorDrawable(ui.paper));
@@ -99,7 +170,7 @@ public class PdfActivity extends ArkActivity {
         pages.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
         pages.setClipToPadding(false);
         pages.setAdapter(new BaseAdapter() {
-            @Override public int getCount() { return renderer.getPageCount(); }
+            @Override public int getCount() { return totalPages; }
             @Override public Object getItem(int i) { return i; }
             @Override public long getItemId(int i) { return i; }
             @Override public View getView(int i, View convert, ViewGroup parent) {
@@ -108,8 +179,9 @@ public class PdfActivity extends ArkActivity {
                 iv.setScaleType(ImageView.ScaleType.FIT_XY);
                 iv.setBackgroundColor(Color.WHITE);
                 iv.setLayoutParams(new AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(width * aspect(i)))));
-                iv.setContentDescription("Page " + (i + 1));
+                iv.setContentDescription(getString(R.string.pdf_page, i + 1));
                 iv.setTag(i);
+                ensureAspect(iv, i);
                 int renderWidth = Math.min(width, MAX_RENDER_WIDTH);
                 Bitmap cached = cache.get(key(i, renderWidth));
                 iv.setImageBitmap(cached);
@@ -117,13 +189,14 @@ public class PdfActivity extends ArkActivity {
                 return iv;
             }
         });
+        pages.setOnItemLongClickListener((parent, view, position, id) -> { tools.text(position); return true; });
 
         scroller = new ZoomScroller();
         scroller.setFillViewport(true);
         scroller.setHorizontalScrollBarEnabled(true);
         scroller.addView(pages, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scroller.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> {
-            if (r - l > 0 && r - l != viewportWidth) { viewportWidth = r - l; applyWidth(); restorePage(); }
+            if (r - l > 0 && r - l != viewportWidth) resize(r - l);
         });
         root.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -131,28 +204,33 @@ public class PdfActivity extends ArkActivity {
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
         controls.setBackgroundColor(ui.card);
-        previous = ui.iconButton("back", "Previous page", v -> movePage(-1));
+        previous = ui.iconButton("back", getString(R.string.previous_page), v -> movePage(-1));
         previous.setBackground(ui.ripple(ui.soft, 12));
         controls.addView(previous);
         pageCount = ui.text("", 13, ui.ink, true);
         pageCount.setGravity(Gravity.CENTER);
+        ui.clickable(pageCount, ui.card, 10, v -> tools.goToPage(currentPage()));
+        pageCount.setEnabled(totalPages > 0);
         controls.addView(pageCount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        zoomOut = zoomButton("−", "Zoom out", -1);
+        zoomOut = zoomButton("−", getString(R.string.zoom_out), -1);
         controls.addView(zoomOut);
-        zoomIn = zoomButton("+", "Zoom in", 1);
+        zoomIn = zoomButton("+", getString(R.string.zoom_in), 1);
         controls.addView(zoomIn);
-        next = ui.iconButton("next", "Next page", v -> movePage(1));
+        next = ui.iconButton("next", getString(R.string.next_page), v -> movePage(1));
         next.setBackground(ui.ripple(ui.soft, 12));
         controls.addView(next);
         root.addView(controls);
         pages.setOnScrollListener(new AbsListView.OnScrollListener() {
-            @Override public void onScrollStateChanged(AbsListView view, int state) { }
+            @Override public void onScrollStateChanged(AbsListView view, int state) {
+                if (state == SCROLL_STATE_TOUCH_SCROLL) jumpTarget = -1;
+            }
             @Override public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
-                updatePageControls(firstVisibleItem);
+                updatePageControls(currentPage());
             }
         });
-        int saved = prefs().getInt(path, 0);
-        if (saved > 0 && saved < renderer.getPageCount()) restorePage = saved;
+        int saved = b != null && b.containsKey("page") ? b.getInt("page")
+                : PdfPositions.read(prefs().getAll(), packName).getOrDefault(positionKey, 0);
+        if (saved > 0 && saved < totalPages) restorePage = saved;
         // If the width is already known, jump now; otherwise the layout listener does it after applyWidth().
         int startPage = restorePage >= 0 ? restorePage : 0;
         if (restorePage >= 0 && viewportWidth > 0) restorePage();
@@ -162,9 +240,35 @@ public class PdfActivity extends ArkActivity {
 
     private SharedPreferences prefs() { return getSharedPreferences("pdf-positions", MODE_PRIVATE); }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putFloat("zoom", zoom);
+        if (pages != null) state.putInt("page", currentPage());
+    }
+
+    private int currentPage() {
+        if (restorePage >= 0) return restorePage;
+        int first = pages.getFirstVisiblePosition();
+        if (jumpTarget >= first && jumpTarget <= pages.getLastVisiblePosition()) return jumpTarget;
+        int best = first, mostVisible = 0;
+        for (int i = 0; i < pages.getChildCount(); i++) {
+            View row = pages.getChildAt(i);
+            int visible = Math.min(pages.getHeight(), row.getBottom()) - Math.max(0, row.getTop());
+            if (visible > mostVisible) {
+                best = first + i;
+                mostVisible = visible;
+            }
+        }
+        return best;
+    }
+
     @Override protected void onPause() {
         super.onPause();
-        if (pages != null) prefs().edit().putInt(path, pages.getFirstVisiblePosition()).apply();
+        if (pages != null) {
+            SharedPreferences saved = prefs();
+            String recent = PdfPositions.remember(PdfPositions.read(saved.getAll(), packName), positionKey, currentPage());
+            saved.edit().clear().putString(PdfPositions.RECENT, recent).apply();
+        }
     }
 
     private TextView zoomButton(String label, String description, int direction) {
@@ -188,41 +292,149 @@ public class PdfActivity extends ArkActivity {
 
     private static String key(int page, int width) { return page + "@" + width; }
 
+    /**
+     * Aspect for page i from the cache only. On a miss this returns the assumed aspect and queues a
+     * fetch on the render thread (see ensureAspect); it never opens a page and never takes renderLock,
+     * so measuring an unmeasured page cannot block the UI thread behind a rasterization.
+     */
     private float aspect(int i) {
-        if (aspect[i] == 0f) {
-            synchronized (this) {
-                try (PdfRenderer.Page p = renderer.openPage(i)) { aspect[i] = (float) p.getHeight() / p.getWidth(); }
-            }
+        AspectCache c = aspects;
+        if (c == null) return DEFAULT_ASPECT;
+        float a = c.get(i);
+        return a != 0f ? a : DEFAULT_ASPECT;
+    }
+
+    /** Queues a one-off aspect fetch for page i on the render thread, deduplicated by AspectCache.claim(). */
+    private void ensureAspect(ImageView iv, int i) {
+        AspectCache c = aspects;
+        if (c == null || destroyed || c.get(i) != 0f || !c.claim(i)) return;
+        fetchAspect(iv, i);
+    }
+
+    private void fetchAspect(ImageView iv, int i) {
+        try {
+            renderThread.execute(() -> {
+                AspectCache pageAspects = aspects;
+                if (destroyed || pageAspects == null || pageAspects.get(i) != 0f) return;
+                float a = DEFAULT_ASPECT;
+                synchronized (renderLock) {
+                    PdfRenderer r = renderer;
+                    if (destroyed || r == null) return;
+                    try (PdfRenderer.Page p = r.openPage(i)) {
+                        a = pageAspect(p.getWidth(), p.getHeight());
+                    } catch (RuntimeException e) {
+                        a = DEFAULT_ASPECT;
+                    }
+                }
+                pageAspects.put(i, a);
+                runOnUiThread(() -> {
+                    if (!destroyed && Integer.valueOf(i).equals(iv.getTag())) setPageHeight(iv, i);
+                });
+            });
+        } catch (RejectedExecutionException ignored) {
         }
-        return aspect[i];
+    }
+
+    /** Sets iv's height from the cached aspect of the page it shows; a no-op until that aspect is known. */
+    private void setPageHeight(ImageView iv, int i) {
+        ViewGroup.LayoutParams lp = iv.getLayoutParams();
+        if (lp == null) return;
+        int h = Math.max(1, Math.round(pageWidth() * aspect(i)));
+        if (lp.height != h) {
+            lp.height = h;
+            iv.setLayoutParams(lp);
+        }
+    }
+
+    /** Computes safe ARGB_8888 render dimensions bounded by width, height, and total pixel budget. */
+    static int[] renderSize(int requestedWidth, int pageWidth, int pageHeight) {
+        if (requestedWidth <= 0 || pageWidth <= 0 || pageHeight <= 0) return null;
+        double w = Math.min(requestedWidth, MAX_RENDER_WIDTH);
+        double ratio = (double) pageHeight / pageWidth;
+        double h = w * ratio;
+        if (h > MAX_RENDER_HEIGHT) {
+            double scale = MAX_RENDER_HEIGHT / h;
+            w *= scale;
+            h = MAX_RENDER_HEIGHT;
+        }
+        if (w * h > MAX_RENDER_PIXELS) {
+            double scale = Math.sqrt(MAX_RENDER_PIXELS / (w * h));
+            w *= scale;
+            h *= scale;
+        }
+        int rw = Math.max(1, Math.min(MAX_RENDER_WIDTH, (int) Math.floor(w)));
+        int rh = Math.max(1, Math.min(MAX_RENDER_HEIGHT, (int) Math.floor(h)));
+        while ((long) rw * rh > MAX_RENDER_PIXELS) {
+            if (rw >= rh && rw > 1) rw = Math.max(1, rw / 2);
+            else if (rh > 1) rh = Math.max(1, rh / 2);
+            else break;
+        }
+        return new int[]{rw, rh};
     }
 
     /** Renders page i in the background and puts it in iv if iv still shows that page. */
     private void render(ImageView iv, int i, int width) {
-        renderThread.execute(() -> {
-            if (!Integer.valueOf(i).equals(iv.getTag())) return; // row reused for another page before its turn
-            String k = key(i, width);
-            Bitmap bm = cache.get(k);
-            if (bm == null) {
-                bm = renderPage(i, width);
-                if (bm == null) return;
-                cache.put(k, bm);
-            }
-            Bitmap done = bm;
-            runOnUiThread(() -> { if (Integer.valueOf(i).equals(iv.getTag())) iv.setImageBitmap(done); });
-        });
+        if (destroyed) return;
+        try {
+            renderThread.execute(() -> {
+                if (destroyed || !Integer.valueOf(i).equals(iv.getTag())) return; // row reused, or screen gone
+                String k = key(i, width);
+                Bitmap bm = cache.get(k);
+                if (bm == null) {
+                    bm = renderPage(i, width);
+                    if (bm == null) return;
+                    if (destroyed) { bm.recycle(); return; }
+                    cache.put(k, bm);
+                }
+                Bitmap done = bm;
+                runOnUiThread(() -> {
+                    if (destroyed || !Integer.valueOf(i).equals(iv.getTag())) return;
+                    iv.setImageBitmap(done);
+                    setPageHeight(iv, i); // aspect may have loaded after this row was measured
+                });
+            });
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
-    private synchronized Bitmap renderPage(int i, int width) {
-        if (renderer == null) return null;
-        try (PdfRenderer.Page p = renderer.openPage(i)) {
-            int h = Math.max(1, (int) ((long) width * p.getHeight() / p.getWidth()));
-            Bitmap bm = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888);
+    private static Bitmap renderBitmap(PdfRenderer.Page p, int rw, int rh) {
+        // PdfRenderer only supports ARGB_8888; size bounds and OOM retry keep allocations safe.
+        Bitmap bm = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888);
+        try {
             bm.eraseColor(Color.WHITE);
             p.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
             return bm;
-        } catch (RuntimeException e) {
-            return null;
+        } catch (Throwable t) {
+            bm.recycle();
+            throw t;
+        }
+    }
+
+    // Only ever called on the render thread; renderLock is belt-and-braces alongside that confinement
+    // (and serializes against closeRenderer). The UI thread never takes renderLock.
+    private Bitmap renderPage(int i, int width) {
+        synchronized (renderLock) {
+            if (destroyed) return null;
+            PdfRenderer r = renderer;
+            if (r == null) return null;
+            try (PdfRenderer.Page p = r.openPage(i)) {
+                AspectCache c = aspects;
+                if (c != null) c.put(i, pageAspect(p.getWidth(), p.getHeight()));
+                int[] size = renderSize(width, p.getWidth(), p.getHeight());
+                if (size == null) return null;
+                try {
+                    return renderBitmap(p, size[0], size[1]);
+                } catch (OutOfMemoryError e) {
+                    cache.evictAll();
+                    try {
+                        return renderBitmap(p, Math.max(1, size[0] / 2), Math.max(1, size[1] / 2));
+                    } catch (OutOfMemoryError | RuntimeException retryErr) {
+                        return null;
+                    }
+                }
+            } catch (RuntimeException e) {
+                return null;
+            }
         }
     }
 
@@ -234,11 +446,32 @@ public class PdfActivity extends ArkActivity {
         if (restorePage < 0) return;
         final int target = restorePage;
         restorePage = -1;
-        pages.post(() -> {
-            if (renderer == null || target >= renderer.getPageCount()) return;
-            pages.setSelectionFromTop(target, 0);
-            updatePageControls(target);
-        });
+        pages.post(() -> jump(target));
+    }
+
+    private void resize(int width) {
+        int oldWidth = viewportWidth;
+        int page = currentPage();
+        View top = pages.getChildAt(page - pages.getFirstVisiblePosition());
+        float ratio = oldWidth > 0 ? (float) width / oldWidth : 1f;
+        int offset = top == null ? 0 : Math.round((top.getTop() - pages.getPaddingTop()) * ratio);
+        int x = Math.round(scroller.getScrollX() * ratio);
+        viewportWidth = width;
+        applyWidth();
+        if (oldWidth == 0) restorePage();
+        else {
+            jumpTarget = page;
+            pages.setSelectionFromTop(page, Math.min(0, offset));
+            scroller.post(() -> scroller.scrollTo(x, 0));
+        }
+    }
+
+    private void jump(int page) {
+        if (page < 0 || page >= totalPages || destroyed) return;
+        jumpTarget = page;
+        pages.setSelectionFromTop(page, 0);
+        scroller.scrollTo(0, 0);
+        updatePageControls(page);
     }
 
     /** Sets the list's width for the current zoom. */
@@ -260,6 +493,7 @@ public class PdfActivity extends ArkActivity {
         int newScrollX = Math.max(0, Math.round((scroller.getScrollX() + focusX) * ratio - focusX));
         // Keep the same spot of the first visible page under the focus point vertically.
         int newTop = Math.round(focusY - (focusY - topOffset) * ratio);
+        jumpTarget = -1;
         zoom = z;
         applyWidth();
         pages.setSelectionFromTop(first, newTop);
@@ -276,16 +510,16 @@ public class PdfActivity extends ArkActivity {
     }
 
     private void movePage(int direction) {
-        if (renderer == null || renderer.getPageCount() == 0) return;
-        int target = Math.max(0, Math.min(renderer.getPageCount() - 1, pages.getFirstVisiblePosition() + direction));
-        pages.smoothScrollToPositionFromTop(target, 0);
+        jump(currentPage() + direction);
     }
 
     private void updatePageControls(int position) {
-        if (renderer == null || pageCount == null) return;
-        int total = renderer.getPageCount();
+        if (pageCount == null) return;
+        int total = totalPages;
         int current = Math.max(0, Math.min(position, Math.max(0, total - 1)));
-        pageCount.setText("Page " + (total == 0 ? 0 : current + 1) + " of " + total);
+        String positionText = getString(R.string.pdf_position, total == 0 ? 0 : current + 1, total);
+        pageCount.setText(positionText);
+        pageCount.setContentDescription(getString(R.string.pdf_jump_hint, positionText));
         previous.setEnabled(current > 0);
         previous.setAlpha(current > 0 ? 1f : .4f);
         next.setEnabled(current + 1 < total);
@@ -361,12 +595,39 @@ public class PdfActivity extends ArkActivity {
         }
     }
 
+    /**
+     * Marks the activity destroyed and queues the renderer close on the render thread, behind any
+     * in-flight render. The UI thread never waits for that render and never closes the renderer
+     * underneath it: queued work sees destroyed and bails out, the in-flight page finishes on its
+     * own thread, then closeRenderer runs. shutdown() (not shutdownNow) lets that queued close run
+     * while rejecting any new work.
+     */
     @Override protected void onDestroy() {
-        renderThread.shutdownNow();
-        synchronized (this) {
-            try { if (renderer != null) renderer.close(); if (fd != null) fd.close(); } catch (Exception ignored) {}
-            renderer = null;
+        destroyed = true;
+        if (tools != null) tools.close();
+        try {
+            renderThread.execute(this::closeRenderer);
+        } catch (RejectedExecutionException ignored) {
+            // Already shut down by an earlier onDestroy, which queued the close; nothing to do.
         }
+        renderThread.shutdown();
+        cache.evictAll();
         super.onDestroy();
+    }
+
+    /** Runs on the render thread only, so it can never race a page render on another thread. */
+    private void closeRenderer() {
+        synchronized (renderLock) {
+            PdfRenderer r = renderer;
+            renderer = null;
+            if (r != null) {
+                try { r.close(); } catch (Exception ignored) {}
+            }
+            ParcelFileDescriptor f = fd;
+            fd = null;
+            if (f != null) {
+                try { f.close(); } catch (Exception ignored) {}
+            }
+        }
     }
 }

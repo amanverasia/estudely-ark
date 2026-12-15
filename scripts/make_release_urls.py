@@ -1,96 +1,153 @@
 #!/usr/bin/env python3
 """Write an aria2c input file for every v1 release download (tiers core, extra, ai).
 
-Usage: python3 -I scripts/make_release_urls.py OUT_FILE
-Run from the repo root. Each entry gets out= (path under the downloads dir) and, where
+Usage: python3 -I scripts/make_release_urls.py [--dry-run] OUT_FILE
+Each entry gets out= (path under the downloads dir) and, where
 upstream publishes one, checksum=sha-256=... so aria2 refuses corrupt files.
-Also writes OUT_FILE.sizes.tsv (relpath, expected bytes or empty) for a later size check.
+Also writes OUT_FILE.sizes.tsv (relpath, expected bytes or empty, sha256 or empty) for skip-filter verification.
 Kiwix URLs are resolved to a mirror (needs curl and network).
 Protomaps India is not here: it is cut with `pmtiles extract` (see scripts/fetch_release.sh).
 """
-import csv, json, subprocess, sys
+import argparse, csv, json, os, re, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 
 def resolve(url):
-    """download.kiwix.org answers aria2 with a metalink file instead of the data. Resolve to the mirror first."""
-    if "download.kiwix.org/" not in url:
-        return url
-    r = subprocess.run(["curl", "-sIL", "-o", "/dev/null", "-w", "%{url_effective}", url], capture_output=True, text=True)
-    return r.stdout.strip() or url
+    """aria2 gets Metalink instead of data from download.kiwix.org."""
+    r = subprocess.run(["curl", "-fsSIL", "--connect-timeout", "5", "--max-time", "20",
+                        "-o", os.devnull, "-w", "%{url_effective}", "--", url], capture_output=True, text=True)
+    target = r.stdout.strip()
+    if r.returncode or not mirror_url(target):
+        sys.exit(f"cannot resolve a download mirror for {url}: {r.stderr.strip() or target}")
+    return target
 
-# Listed by Hesperian but 404 upstream (checked 16 Nov 2026).
-MISSING_UPSTREAM = ("en_hcwd_2026_bm.pdf", "en_midw_2026_bm.pdf")
-OM_VER = "261110"  # must equal "v" in the APK's assets/countries.json (research/om_countries.json is that file)
-LLAMA = "b12379"
-MINISERVE = "0.35.0"
-MINISERVE_ASSETS = {  # pack platform -> (asset, sha256 from the GitHub release API)
-    "macos-arm64": ("aarch64-apple-darwin", "8e8dc916b1dc3bc2a46bf5a44308caf7db153e6940db178668929e1de40d1fbb"),
-    "macos-x64": ("x86_64-apple-darwin", "63a99448bf7c450f1264a1af313646df30251bdbc3284b8f4d2d55cee2b98c55"),
-    "linux-x64": ("x86_64-unknown-linux-musl", "c630ee030d5d9d83c88c5cc72f43ae215b0c214d64fd7afc92244fe369af2964"),
-    "linux-arm64": ("aarch64-unknown-linux-musl", "732b1d5b30a3903580cee9ca24b2ff04ba2a5c78fa1ba6579dc5154fc431b40a"),
-    "windows-x64": ("x86_64-pc-windows-msvc.exe", "3229e75b40b3870382d23c9a0ecec880b9bd5f6e49160ce602bb15d00f275b6a"),
-}
 
-out_path = sys.argv[1]
+def mirror_url(url):
+    if not isinstance(url, str) or any(c.isspace() for c in url):
+        return False
+    parsed = urlsplit(url)
+    return parsed.scheme in ("http", "https") and parsed.hostname and parsed.hostname != "download.kiwix.org"
+
+
+def mirrors_for(entries, cache):
+    urls = sorted({url for _, url, _, _ in entries if urlsplit(url).hostname == "download.kiwix.org"})
+    previous = {}
+    try:
+        if 0 <= time.time() - cache.stat().st_mtime < 6 * 3600:
+            data = json.loads(cache.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                previous = {url: data[url] for url in urls if mirror_url(data.get(url))}
+    except (OSError, ValueError):
+        pass
+    needed = [url for url in urls if url not in previous]
+    if needed:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            previous.update(zip(needed, pool.map(resolve, needed)))
+        # Do not save links containing short-lived tokens or credentials.
+        reusable = {url: target for url, target in previous.items()
+                    if not urlsplit(target).query and not urlsplit(target).username}
+        cache.write_text(json.dumps(reusable, indent=2) + "\n", encoding="utf-8")
+    return previous
+
+REPO = Path(__file__).resolve().parents[1]
+
+ap = argparse.ArgumentParser(description="Generate aria2 release downloads and a companion sizes TSV.")
+ap.add_argument("out", help="Output file for aria2")
+ap.add_argument("--dry-run", action="store_true", help="Validate inputs and print totals without network or writes")
+args = ap.parse_args()
+out_path = args.out
 entries = []  # (relpath, url, sha256 or "", bytes or "")
 
 zim_sha = {}
-for line in open("research/zim_sizes.tsv", encoding="utf-8"):
-    p, b, s = line.rstrip("\n").split("\t")[:3]
-    zim_sha[p.split("/")[-1]] = (s, b)
+with open(REPO / "research/zim_sizes.tsv", encoding="utf-8") as sizes:
+    for number, line in enumerate(sizes, 1):
+        if not line.strip():
+            continue
+        fields = line.rstrip("\n").split("\t")
+        if len(fields) < 3 or not fields[1].isdigit() or not re.fullmatch(r"[a-fA-F0-9]{64}", fields[2]):
+            sys.exit(f"research/zim_sizes.tsv:{number}: expected path, bytes and SHA-256")
+        path, size, sha = fields[:3]
+        zim_sha[Path(path).name] = (sha, size)
 
-rows = list(csv.DictReader(open("manifest/candidates.tsv", encoding="utf-8"), delimiter="\t"))
+with open(REPO / "manifest/candidates.tsv", encoding="utf-8") as candidates:
+    rows = list(csv.DictReader(candidates, delimiter="\t"))
 for r in rows:
-    if r["tier"] not in ("core", "extra", "ai"):
+    if any(r.get(key) is None for key in ("tier", "id", "source_url", "filename", "bytes", "sha256", "version")):
+        sys.exit(f"manifest/candidates.tsv: missing columns for {r.get('id')!r}")
+    if r["tier"] == "alt":
+        print(f"Skipping alt candidate {r['id']} (excluded from the release)", file=sys.stderr)
         continue
-    url, i = r["source_url"], r["id"]
-    if url.endswith(".zim"):
-        name = url.rsplit("/", 1)[1]
-        s, b = zim_sha.get(name, ("", r["bytes"]))
+    if r["tier"] not in ("core", "extra", "ai"):
+        sys.exit(f"manifest/candidates.tsv: unknown tier {r['tier']!r} for {r['id']}")
+    url, i, name = r["source_url"], r["id"], r["filename"]
+    if not i or not url or (not name and i not in ("organicmaps_india", "hesperian_en_all")):
+        sys.exit(f"manifest/candidates.tsv: missing id, source URL or filename for {i!r}")
+    if name.endswith(".zim"):
+        if name not in zim_sha:
+            sys.exit(f"research/zim_sizes.tsv: missing checksum for {name}")
+        s, b = zim_sha[name]
+        if (r["sha256"] and r["sha256"] != s) or (r["bytes"] and r["bytes"] != b):
+            sys.exit(f"manifest/candidates.tsv: size or checksum disagrees with research/zim_sizes.tsv for {name}")
         entries.append((f"zim/{name}", url, s, b))
-    elif i.startswith("kiwix_") or i.startswith("llamacpp_"):
-        name = url.rsplit("/", 1)[1]
-        sub = "readers" if i.startswith("kiwix_") else "ai"
-        entries.append((f"{sub}/{name}", url, "", r["bytes"]))
-    elif i.startswith("gemma4_"):
-        url = url.replace("/blob/", "/resolve/")
-        entries.append((f"ai/{url.rsplit('/', 1)[1]}", url, r["sha256"], r["bytes"]))
+    elif i.startswith(("kiwix_", "miniserve_", "llamacpp_", "gemma4_")):
+        sub = "readers" if i.startswith(("kiwix_", "miniserve_")) else "ai"
+        entries.append((f"{sub}/{name}", url, r["sha256"], r["bytes"]))
     elif i.startswith("openstax_"):
-        entries.append((f"openstax/{i[len('openstax_'):]}.pdf", url, "", r["bytes"]))
+        entries.append((f"openstax/{name}", url, r["sha256"], r["bytes"]))
     elif i == "organicmaps_apk":
-        name = "OrganicMaps-26111139-web-release.apk"
-        entries.append((f"maps/{name}", url.replace("/tag/", "/download/") + "/" + name, r["sha256"], r["bytes"]))
+        entries.append((f"maps/{name}", url, r["sha256"], r["bytes"]))
     elif i == "organicmaps_india":
-        d = json.load(open("research/om_countries.json", encoding="utf-8"))
+        OM_VER = r["version"]
+        if not OM_VER.isdigit():
+            sys.exit("manifest/candidates.tsv: expected numeric Organic Maps data version")
+        index_path = REPO / f"research/om_countries_{OM_VER}.json"
+        with open(index_path, encoding="utf-8") as index_file:
+            om_countries = json.load(index_file)
+        if OM_VER != str(om_countries["v"]):
+            sys.exit(f"{index_path}: expected Organic Maps data version {OM_VER}, found {om_countries['v']}.")
         def walk(n, ind=False):
             ind = ind or n.get("id") == "India"
             for c in n.get("g", []):
                 yield from walk(c, ind)
             if "g" not in n and ind:
                 yield n
-        for n in walk(d):
-            entries.append((f"maps/{OM_VER}/{n['id']}.mwm", f"https://cdn.organicmaps.app/maps/{OM_VER}/{n['id'].replace(' ', '%20')}.mwm", "", str(n["s"])))
+        for n in walk(om_countries):
+            entries.append((f"maps/{OM_VER}/{n['id']}.mwm", f"https://cdn.organicmaps.app/maps/{OM_VER}/{quote(n['id'], safe='')}.mwm", "", str(n["s"])))
         for w in ("World", "WorldCoasts"):
             entries.append((f"maps/{OM_VER}/{w}.mwm", f"https://cdn.organicmaps.app/maps/{OM_VER}/{w}.mwm", "", ""))
     elif i == "hesperian_en_all":
-        for u in open("research/hesperian_urls.txt", encoding="utf-8"):
-            u = u.strip()
-            if u and not u.endswith(MISSING_UPSTREAM):
-                book = u.rstrip("/").split("/")[-2]
-                entries.append((f"hesperian/{book}/{u.rsplit('/', 1)[1]}", u, "", ""))
+        # Apache ETag size estimates, cross-checked against the shipped PDFs in CI.
+        with open(REPO / "research/hesperian_sizes.tsv", encoding="utf-8") as estimates:
+            by_url = dict(csv.reader(estimates, delimiter="\t"))
+        with open(REPO / "manifest/hesperian.tsv", encoding="utf-8") as chapters:
+            for chapter in csv.DictReader(chapters, delimiter="\t"):
+                if not all(chapter.get(k) for k in ("book", "filename", "source_url")):
+                    sys.exit(f"manifest/hesperian.tsv: incomplete chapter {chapter!r}")
+                relpath = f"hesperian/{chapter['book']}/{chapter['filename']}"
+                estimate = by_url.get(chapter["source_url"], "")
+                if not estimate.isdigit() or int(estimate) <= 0:
+                    sys.exit(f"research/hesperian_sizes.tsv: missing size for {relpath}")
+                entries.append((relpath, chapter["source_url"], "", estimate))
+    elif i == "protomaps_india_z14":
+        continue  # Extracted separately by fetch_release.sh.
+    else:
+        sys.exit(f"manifest/candidates.tsv: no download rule for {i!r} ({name})")
 
-for plat, (asset, sha) in MINISERVE_ASSETS.items():
-    name = f"miniserve-{MINISERVE}-{asset}"
-    entries.append((f"readers/{name}", f"https://github.com/svenstaro/miniserve/releases/download/v{MINISERVE}/{name}", sha, ""))
-
-seen = set()
+entries = list(dict.fromkeys(entries))
+if len({rel for rel, *_ in entries}) != len(entries):
+    sys.exit("conflicting downloads for the same output path")
+if args.dry_run:
+    known = [int(size) for _, _, _, size in entries if size]
+    print(f"Dry run: {len(entries)} downloads; {len(known)} recorded sizes and ETag estimates total "
+          f"{sum(known):,} bytes. Map extraction, viewer assets and GeoNames are separate.")
+    sys.exit(0)
+mirrors = mirrors_for(entries, Path(out_path + ".mirrors.json"))
 with open(out_path, "w", encoding="utf-8") as f, open(out_path + ".sizes.tsv", "w", encoding="utf-8") as g:
     for rel, url, sha, b in entries:
-        if rel in seen:
-            continue
-        seen.add(rel)
-        f.write(f"{resolve(url)}\n  out={rel}\n")
+        f.write(f"{mirrors.get(url, url)}\n  out={rel}\n")
         if sha:
             f.write(f"  checksum=sha-256={sha}\n")
-        g.write(f"{rel}\t{b}\n")
-print(f"{len(seen)} downloads -> {out_path}")
+        g.write(f"{rel}\t{b}\t{sha}\n")
+print(f"{len(entries)} downloads -> {out_path}")

@@ -38,26 +38,8 @@ public final class PackWebClient extends WebViewClient {
 
     /** {start, end} (inclusive) for a "bytes=" range on a file of length len, capped at MAX_RANGE_BYTES; null if unsatisfiable. */
     static long[] range(String spec, long len) {
-        if (spec == null || !spec.startsWith("bytes=") || len <= 0) return null;
-        String[] p = spec.substring(6).split("-", 2);
-        long start, end;
-        try {
-            if (p[0].isEmpty()) {
-                if (p.length < 2 || p[1].isEmpty()) return null;
-                long suffix = Long.parseLong(p[1]);
-                if (suffix <= 0) return null;
-                start = Math.max(0, len - suffix);
-                end = len - 1;
-            } else {
-                start = Long.parseLong(p[0]);
-                end = p.length > 1 && !p[1].isEmpty() ? Math.min(Long.parseLong(p[1]), len - 1) : len - 1;
-            }
-        } catch (NumberFormatException e) {
-            return null;
-        }
-        if (start < 0 || start > end || start >= len) return null;
-        end = Math.min(end, start + MAX_RANGE_BYTES - 1);
-        return new long[]{start, end};
+        ByteRange r = ByteRange.parse(spec, len);
+        return r == null ? null : new long[]{r.start, r.start + Math.min(r.length(), MAX_RANGE_BYTES) - 1};
     }
 
     static final String RANGE_SHIM = "<script>(function(){var f=window.fetch;window.fetch=function(u,o){try{"

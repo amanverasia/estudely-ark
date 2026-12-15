@@ -1,27 +1,46 @@
 # Android release checklist
 
-For each release (released so far: 2.0, 2.0.1, 2.1, 2.1.1 and 2.1.2, 17-18 Nov 2026; 2.1.3, 2.2 and 2.2.1, 8 Dec 2026; 2.3 and 2.3.1, 9 Dec 2026). Public copy and uploads need Aman's approval of the text and the destination first.
+For each release (released so far: 2.0, 2.0.1, 2.1, 2.1.1 and 2.1.2, 17-18 Nov 2026; 2.1.3, 2.2 and 2.2.1, 8 Dec 2026; 2.3 and 2.3.1, 9 Dec 2026; 2.4, 15 Dec 2026). Public copy and uploads need Aman's approval of the text and the destination first.
 
 ## 1. Version
-- `android/app/build.gradle.kts`: raise `baseVersionCode` (2.0 = 200, 2.0.1 = 201, 2.1 = 210, 2.2 = 220, 2.2.1 = 221, 2.3 = 230, 2.3.1 = 231) and `versionName`. Version codes come out as base x 10 + ABI: 0 universal, 1 armeabi-v7a, 2 arm64-v8a, 3 x86_64.
+- `android/app/build.gradle.kts`: raise `baseVersionCode` (2.0 = 200, 2.0.1 = 201, 2.1 = 210, 2.2 = 220, 2.2.1 = 221, 2.3 = 230, 2.3.1 = 231, 2.4 = 240) and `versionName`. Version codes come out as base x 10 + ABI: 0 universal, 1 armeabi-v7a, 2 arm64-v8a, 3 x86_64.
 - Store changelog: `fastlane/metadata/android/en-US/changelogs/<code>.txt` for each of the four codes (under 500 characters).
 - Release notes: `docs/publishing/release-notes-v<ver>.md`.
 
 ## 2. Build and sign
-1. `scripts/android_sync.sh assembleRelease bundleRelease` (build machine). The sync mirrors `android/` (it deletes the old tree first), so the build is clean; an overlay once compiled a deleted class into a release.
-2. `scripts/sign_apk.sh` on a Mac (if the unsigned files were already copied into `release/android/v<ver>/unsigned/`, e.g. with `wormhole send`, it uses them when their SHA-256 matches the build machine's; otherwise it fetches with scp): asks for the keystore password, signs with `--alignment-preserved` (keeps the build's bytes, so F-Droid's reproducibility check passes; the build already aligns native libraries to 16 KB), verifies, writes `release/android/v<ver>/` + `SHA256SUMS`.
+
+Install Android SDK Build Tools **36.0.0** via the SDK Manager or run the following commands
+from the repository root.
+
+```sh
+sdkmanager "build-tools;36.0.0"
+mkdir -p tools/android
+cp "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}/build-tools/36.0.0/lib/apksigner.jar" tools/android/
+shasum -a 256 tools/android/apksigner.jar
+```
+
+The jar reports apksigner **0.9** and its SHA-256 must be
+`3716d9311e55d2b0918a2fd9d54ba9e406c5f6abeea700b287f11259bc163dec`.
+The signing script refuses a mismatch, including with `--force`. When updating Build Tools,
+verify the replacement jar against the official SDK package and update the revision and digest in
+`scripts/sign_apk.sh` and this checklist together.
+
+1. `scripts/android_sync.sh assembleRelease bundleRelease` (build machine). Both machines need rsync. The incremental mirror removes deleted sources and keeps Gradle caches. Release tasks refuse a dirty working tree by default and run `clean` before building. For an isolated release, set the same `ARK_BUILD_SUFFIX` on the build and signing commands. Use `scripts/sign_apk.sh --dry-run` to check the version and list the unsigned files first.
+   - R8 retains libkiwix, libzim and libtorrent4j bindings. Smoke-test torrent loading and a ZIM reader in the shrunk release before publishing. Keep the Gradle wrapper JAR checksum in the Android workflow in sync with Gradle's published checksum when upgrading the wrapper.
+2. `scripts/sign_apk.sh` on the signing machine (if the unsigned files were already copied into `release/android/v<ver>/unsigned/`, e.g. with `wormhole send`, it uses them when their SHA-256 matches the build machine's; otherwise it fetches with scp): asks for the keystore password, signs with `--alignment-preserved` (keeps the build's bytes, so F-Droid's reproducibility check passes; the build already aligns native libraries to 16 KB), verifies, and writes the signed files, `SHA256SUMS`, and `SIGNING-TOOLS.txt` to `release/android/v<ver>/`. Keep the signing record with the release output. It records the Build Tools revision, apksigner version and jar digest, and the JDK version for each signing tool used.
 3. Checks: every APK carries certificate `9cf9432f…447d`; `apksigcopier compare` of each signed APK against its unsigned build passes; install over the previous release on the emulator (or a phone) keeps downloaded subjects; open a subject.
 
 ## 3. GitHub release (public repository)
-1. Sync the public repository: `scripts/export_public.py` into an empty folder, clone the public repository into another empty folder, copy the export over the clone (keep its `.git`), review, commit, push. Check its `android/` matches the source that was built.
+1. Sync the public repository: `scripts/export_public.py` into an empty folder (also refuses a dirty working tree by default so the export matches `HEAD`), clone the public repository into another empty folder, copy the export over the clone (keep its `.git`), review, commit, push. Check its `android/` matches the source that was built.
 2. Tag `v<ver>` there and push the tag.
-3. `gh release create v<ver>` with the four APKs and an APK-only `SHA256SUMS` (the signing run's file also lists the AAB, which isn't attached), notes from step 1. Compare GitHub's asset digests with the local files.
-4. Site: point the direct-download link in `site/public/index.html` at the new universal APK, deploy, check the live page.
+3. `gh release create v<ver>` with the four APKs, `SIGNING-TOOLS.txt`, and an APK-only `SHA256SUMS` (the signing run's file also lists the AAB, which isn't attached), notes from step 1. Compare GitHub's asset digests with the local files.
+4. Site: update the universal APK URL, displayed version, download size and `SHA256SUMS` link and label in `site/public/index.html`. Use the signed APK size in decimal MB, rounded to the nearest MB. After deployment, check these against the GitHub release.
 
 ## 4. F-Droid
-- Submitted 17 Nov 2026: https://gitlab.com/fdroid/fdroiddata/-/merge_requests/57820 (recipe `docs/publishing/fdroid-cc.esdy.ark.yml`, describes 2.0; pipeline green).
+- Submitted 17 Nov 2026: https://gitlab.com/fdroid/fdroiddata/-/merge_requests/57820 - closed unmerged on 24 Nov 2026 (its pipeline was green). F-Droid inclusion policy (https://f-droid.org/en/docs/Inclusion_Policy/, Quality Control point 6) asks for at least 3 months of active development, unless the app has proven users, the author maintains other F-Droid apps, or it is for an event; development started 17 Nov 2026, so re-open after mid-Feb 2027. Recipe `docs/publishing/fdroid-cc.esdy.ark.yml` was refreshed on 9 Dec 2026 from 2.0 to the then-current 2.3.1 (versionCodes 2311-2313); refresh it again to the latest tag when re-opening.
 - After acceptance, F-Droid finds new `v*` tags itself (`UpdateCheckMode: Tags`, `UpdateCheckData` reads `baseVersionCode`, `VercodeOperation` adds the ABI digit) and builds them; `binary:` + `AllowedAPKSigningKeys` let it ship our signed APKs when its build matches.
-- Before tagging, a local check is cheap: on the build machine, `fdroid build cc.esdy.ark:<code>` in `~/estudely-android/fdroiddata` (point the recipe at the new commit), then `apksigcopier compare` against the signed APKs.
+- Reproducibility was verified with fdroidserver for the original 2.0 submission (Nov 2026). The [2.4 checks](../PROTOTYPE-RESULTS.md#android-24-release-checks-15-dec-2026) compared the signed APKs to the project's unsigned builds. Before re-opening, run the local `fdroid build` check below against the refreshed recipe and the signed release APKs, then update `docs/publishing/fdroid-merge-request.md` with the result.
+- Before tagging a new release, or before re-opening the F-Droid submission, a local check is cheap: on the build machine, `fdroid build cc.esdy.ark:<code>` in `~/estudely-android/fdroiddata` (point the recipe at the new commit), then `apksigcopier compare` against the signed APKs.
 - Recipe edits must match `fdroid rewritemeta` from fdroidserver master byte for byte (including trailing spaces), so push files rather than paste them in the web editor.
 
 ## 5. Google Play (live at https://play.google.com/store/apps/details?id=cc.esdy.ark)
@@ -30,7 +49,7 @@ For each release (released so far: 2.0, 2.0.1, 2.1, 2.1.1 and 2.1.2, 17-18 Nov 2
 - Store listing: text, screenshots, 512 x 512 icon and 1024 x 500 feature graphic from `fastlane/metadata/android/en-US/`.
 - Privacy policy URL: https://ark.esdy.cc/privacy (`site/public/privacy.html`, live since 17 Nov 2026).
 - Data safety: no data collected or shared; BitTorrent exposes the IP address to peers and trackers (disclosed in the policy).
-- Foreground service declaration: `dataSync`, for user-started downloads and storage moves of the library; short video of starting a download and moving the library to an SD card.
+- Foreground service declaration: `FOREGROUND_SERVICE_DATA_SYNC` for the four `dataSync` services (`DownloadService` downloads, `ImportService` USB/SD and phone-to-phone imports, `PackServerService` phone-to-phone sharing, `LibraryMoveService` storage moves), with the matching Play use cases (*Network transfer: Upload or download* and *Local processing: Import or export*, as applicable) and a video showing the user action that starts each one; `SeedJob` is a `JobService`, not a foreground service, and is not declared. Current demo: `release/play/ark-foreground-service-v2.2.1.mp4`, covering `DownloadService`, `ImportService` and `PackServerService` — record the SD-card move segment for `LibraryMoveService` before ticking its use case.
 - Health apps declaration: the app contains health reference books (not a medical device, no health data).
 - Content rating questionnaire; target audience 13+ or all ages.
 - Free, no ads, no in-app purchases (required by the non-commercial content licences).

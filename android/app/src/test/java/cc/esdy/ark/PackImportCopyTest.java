@@ -72,6 +72,24 @@ public class PackImportCopyTest {
         assertNoPartFiles();
     }
 
+    @Test public void unknownLengthStillChecksSignedLengthAndHash() throws Exception {
+        String path = GENERAL + "/one.zim";
+        byte[] data = "verified".getBytes(StandardCharsets.UTF_8);
+        PackImport.Manifest m = manifest(line(path, data));
+        PackImport.Source unknown = new FileSource(source) {
+            @Override public long size(String rel) { return -1; }
+        };
+        for (String value : List.of("short", "longer than expected", "mismatch")) {
+            writeSource(path, value.getBytes(StandardCharsets.UTF_8));
+            assertEquals(1, copy(m, unknown, new RecordingProgress(), new RecordingSink()).failed);
+            assertFalse(Files.exists(pack.resolve(path)));
+            assertNoPartFiles();
+        }
+        writeSource(path, data);
+        assertEquals(1, copy(m, unknown, new RecordingProgress(), new RecordingSink()).imported);
+        assertArrayEquals(data, Files.readAllBytes(pack.resolve(path)));
+    }
+
     @Test public void truncatedSourceLeavesNoPartOrTargetAndKeepsTheSource() throws Exception {
         byte[] full = "0123456789".getBytes(StandardCharsets.UTF_8);
         byte[] shortCopy = "01234".getBytes(StandardCharsets.UTF_8);
@@ -226,11 +244,11 @@ public class PackImportCopyTest {
             HttpPackSource http = new HttpPackSource("http://127.0.0.1:" + server.port() + "/s/" + server.token() + "/");
             byte[] remoteManifest;
             try (InputStream in = http.open("MANIFEST.tsv")) {
-                remoteManifest = LibraryEngine.readAll(in);
+                remoteManifest = in.readAllBytes();
             }
             String remoteSig;
             try (InputStream in = http.open("MANIFEST.tsv.sig")) {
-                remoteSig = new String(LibraryEngine.readAll(in), StandardCharsets.US_ASCII);
+                remoteSig = new String(in.readAllBytes(), StandardCharsets.US_ASCII);
             }
             Path phoneC = Files.createDirectories(root.resolve("phone-c"));
             PackImport.Manifest mC = PackImport.parse(remoteManifest, remoteSig);
@@ -327,7 +345,7 @@ public class PackImportCopyTest {
     }
 
     /** A plain-folder Source: what the SAF wrapper implements on Android. */
-    static final class FileSource implements PackImport.Source {
+    static class FileSource implements PackImport.Source {
         private final Path root;
 
         FileSource(Path root) { this.root = root; }

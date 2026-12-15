@@ -9,9 +9,13 @@ pad-file support (Transmission 4.1) store the padding on disk. One file avoids b
 reads the pieces back with HTTP Range requests (miniserve supports them).
 Non-.pbf files (licence text) are copied alongside unchanged.
 """
-import json, os, shutil, sys
+import argparse, json, os, shutil
 
-src, out = sys.argv[1], sys.argv[2]
+parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+parser.add_argument("src", help="input fonts directory")
+parser.add_argument("out", help="output directory")
+args = parser.parse_args()
+src, out = args.src, args.out
 os.makedirs(out, exist_ok=True)
 index, off = {}, 0
 with open(os.path.join(out, "glyphs.bin"), "wb") as b:

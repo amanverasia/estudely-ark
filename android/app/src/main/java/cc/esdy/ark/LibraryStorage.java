@@ -28,12 +28,12 @@ final class LibraryStorage {
     static List<Location> locations(Context c) {
         List<Location> out = new ArrayList<>();
         File internal = c.getFilesDir();
-        out.add(new Location(internal, "Phone storage", false, available(internal, false)));
+        out.add(new Location(internal, c.getString(R.string.phone_storage), false, available(internal, false)));
         File[] external = c.getExternalFilesDirs(null);
         if (external != null) for (File dir : external) {
             try {
                 if (dir == null || !Environment.isExternalStorageRemovable(dir)) continue;
-                out.add(new Location(dir, "SD card", true, available(dir, true)));
+                out.add(new Location(dir, c.getString(R.string.sd_card), true, available(dir, true)));
             } catch (RuntimeException ignored) { }
         }
         return out;
@@ -41,7 +41,7 @@ final class LibraryStorage {
 
     static Location current(Context c, File root) {
         boolean phone = root.getAbsolutePath().equals(c.getFilesDir().getAbsolutePath());
-        return new Location(root, phone ? "Phone storage" : "SD card", !phone, available(root, !phone));
+        return new Location(root, phone ? c.getString(R.string.phone_storage) : c.getString(R.string.sd_card), !phone, available(root, !phone));
     }
 
     static boolean available(Context c, File root) {

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Privacy — Estudely Ark</title>
+<link rel="canonical" href="https://ark.esdy.cc/privacy">
 <meta name="description" content="Privacy policy for the Estudely Ark Android app and offline library.">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
@@ -19,36 +20,35 @@
   <div class="brand"><a href="/"><span class="light">Estudely</span> Ark</a></div>
   <nav class="nav" aria-label="Primary">
     <a href="/">home</a>
+    <a href="/help">help</a>
   </nav>
   <button type="button" id="theme"><span aria-hidden="true">◐ </span>theme: system</button>
 </header>
 
 <main id="main" class="prose">
   <h1 class="title">Privacy</h1>
-  <p class="meta">Estudely Ark Android app (cc.esdy.ark) and the offline library · last updated 17 November 2026</p>
+  <p class="meta">Estudely Ark Android app (cc.esdy.ark) and the offline library · last updated 15 December 2026</p>
 
   <h2>Short version</h2>
-  <p>The app collects nothing about you. There are no accounts, no ads, no analytics and no tracking. We never receive any data from your phone.</p>
+  <p>Estudely Ark has no accounts, ads, analytics or tracking. You can read saved books and maps offline. Downloading and sharing connect your device to other computers.</p>
 
-  <h2>What stays on your phone</h2>
-  <p>The parts of the library you download, your choice of parts, your settings (Wi-Fi only, sharing on or off) and a count of how much you have shared. They are stored in the app's private storage and are deleted when you uninstall the app.</p>
+  <h2>What stays on your device</h2>
+  <p>The app stores your library, subject choices, settings, reading history, saved PDF pages and sharing totals in app storage. You can choose internal storage or a supported SD card. Uninstalling the app removes its app data. Copies you made outside the app remain on your drives.</p>
 
-  <h2>What other computers can see</h2>
-  <p>The library is downloaded with BitTorrent. Like any BitTorrent app, while it downloads or shares:</p>
+  <h2>Internet downloads and sharing</h2>
+  <p>BitTorrent peers can see your IP address and which pieces of the library you have or request. Trackers and the distributed hash table (DHT) help peers find one another and can see your IP address. While downloading, your phone can also send pieces to other peers. If peers are too slow, the app can request files from the Internet Archive, which sees your IP address and the files requested.</p>
+  <p>Optional background sharing runs in short sessions while your phone is charging on an unmetered network, such as Wi-Fi. You can turn it off in Library settings.</p>
+
+  <h2>Copying without the internet</h2>
+  <p>For USB or SD card import, you choose a folder in Android’s file picker. The app reads the pack and copies the subjects you select. It leaves the originals unchanged.</p>
+  <p>Sharing with a nearby device is separate from background sharing. When you start it, your phone runs a temporary web server on your Wi-Fi or hotspot. Anyone on that network with the pairing code or session link can copy the shared files. This works without a charger. Transfers use unencrypted HTTP, so use a trusted network, keep the code private and stop sharing when finished. The receiving app checks the signed manifest and file hashes.</p>
+
+  <h2>Android permissions</h2>
   <ul>
-    <li>other people downloading or sharing the same library, and the public BitTorrent trackers and DHT network that help them find each other, can see your phone's IP address and which parts of the library it is downloading or sharing;</li>
-    <li>if no one shares quickly enough, the app downloads files directly from the Internet Archive (archive.org), which sees your IP address as any website does.</li>
-  </ul>
-  <p>The app sends nothing else: no name, no phone number, no contacts, no location and no device identifiers.</p>
-
-  <h2>Sharing</h2>
-  <p>Sharing is off until you switch it on. When it is on, the app shares the parts you have downloaded with other people, only on Wi-Fi and only while the phone is charging.</p>
-
-  <h2>Permissions</h2>
-  <ul>
-    <li>Internet and network state: to download the library and to check for Wi-Fi.</li>
-    <li>Foreground service and notifications: to keep a download running and show its progress.</li>
-    <li>Run at start-up: so sharing (if you switched it on) continues after a restart.</li>
+    <li>Internet and network state let the app connect to peers, download files, check the network and transfer files between devices.</li>
+    <li>Foreground data sync services keep downloads, imports, library moves and nearby sharing running. Notifications show progress and controls.</li>
+    <li>Run at start-up lets Android restore scheduled background sharing after a restart if you enabled it.</li>
+    <li>The folder picker grants access to the folder you choose. The app does not request access to all files on your device.</li>
   </ul>
 
   <h2>Children</h2>

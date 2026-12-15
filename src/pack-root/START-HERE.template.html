@@ -27,20 +27,32 @@
   .missing { color: var(--muted); font-style: italic; }
   footer { margin-top:40px; color:var(--muted); font-size:.9rem; }
   code { font-size: .9em; }
+  button { color:var(--accent); background:var(--card); font:inherit; border:1px solid var(--line); padding:8px 12px; border-radius:8px; cursor:pointer; }
+  #language { float:right; margin-left:12px; }
+  #services { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; margin:12px 0; }
+  #addresses { overflow-wrap:anywhere; }
+  h2 .meta { font-weight:400; white-space:nowrap; }
 </style>
 </head>
 <body>
 <main>
+  <button type="button" id="language" lang="hi" hidden>हिन्दी</button>
   <h1>Estudely Ark</h1>
-  <p class="lead">Useful knowledge that works without the internet. Release __RELEASE__.</p>
+  <p class="lead" data-hi="बिना इंटरनेट के काम आने वाली लाइब्रेरी। संस्करण __RELEASE__।">Useful knowledge that works without the internet. Release __RELEASE__.</p>
 
-  <div class="note" id="needserver" hidden>
+  <noscript><p class="note">Enable JavaScript for the catalogue, or open the PDFs in the Core folder. See README.txt for instructions.<br><span lang="hi">सूची के लिए जावास्क्रिप्ट चालू करें या Core फ़ोल्डर से पीडीएफ खोलें। निर्देश README.txt में हैं।</span></p></noscript>
+  <div id="services" role="status"><span id="library"></span><span id="ai"></span></div>
+  <div id="addresses" hidden>
+    <strong data-hi="उसी वाई-फ़ाई से जुड़े फ़ोन पर अपने कंप्यूटर का पता खोलें:">On a phone on the same Wi-Fi, open your computer’s address:</strong>
+    <ul id="phone"></ul>
+  </div>
+  <div class="note" id="needserver" data-hi="लाइब्रेरी शुरू करने के लिए इस फ़ोल्डर में Start-Library खोलें। पीडीएफ सीधे भी पढ़ सकते हैं।" hidden>
     <strong>Start the library first</strong> to read Wikipedia, guides, maps and documentation.
     Double-click <code>Start-Library</code> in this folder (<code>Start-Library.command</code> on Mac,
     <code>Start-Library.bat</code> on Windows, <code>Start-Library.sh</code> on Linux).
     PDF guides below open without it.
   </div>
-  <div class="note">
+  <div class="note" data-hi="स्वास्थ्य संबंधी सलाह के लिए जहाँ संभव हो, डॉक्टर, नर्स या स्वास्थ्यकर्मी से संपर्क करें। एआई गलत हो सकता है। उसके जवाब किताबों से मिलाएँ।">
     <strong>Health warning:</strong> these guides help when no professional is available.
     If you can reach a doctor, nurse or health worker, do.
     The AI assistant can be wrong; check what it says against the guides.
@@ -50,7 +62,7 @@
   <div id="list"></div>
 
   <footer>
-    <p>Check this copy is genuine: see <code>README.txt</code>, section "Verify".
+    <p data-hi="इस प्रति की जाँच के लिए README.txt का भाग 6 देखें। स्रोतों और लाइसेंस की जानकारी CREDITS.txt में है।">Check this copy is genuine: see <code>README.txt</code>, section 6.
     Everything here was made by others and shared freely; see <code>CREDITS.txt</code>.</p>
   </footer>
 </main>
@@ -61,23 +73,68 @@ var MODULES = __MODULES__;
   var params = new URLSearchParams(location.search);
   var http = location.protocol === 'http:' || location.protocol === 'https:';
   var host = http ? location.hostname : '127.0.0.1';
-  var libPort = params.get('lib') || '8470';
-  var aiPort = params.get('ai') || '8472';
-  if (!http) document.getElementById('needserver').hidden = false;
+  function port(name, fallback) {
+    var value = params.get(name);
+    return /^\d{1,5}$/.test(value) && +value > 0 && +value <= 65535 ? value : fallback;
+  }
+  var libPort = port('lib', '8470');
+  var aiPort = port('ai', '8472');
+  var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host);
+  var libraryReady = false, aiReady = false;
+  var note = document.getElementById('needserver');
+  var hindi = false;
+  var headings = { general:'सामान्य ज्ञान', health:'स्वास्थ्य और स्वच्छता', food:'भोजन और खेती',
+    repair:'मरम्मत और व्यावहारिक कौशल', maps:'नक्शे', edu:'शिक्षा', computing:'कंप्यूटर',
+    extras:'अतिरिक्त सामग्री', ai:'एआई सहायक', readers:'रीडर प्रोग्राम' };
+  var actions = { 'Open':'खोलें', 'Open map':'नक्शा खोलें', 'Map files':'नक्शे की फ़ाइलें',
+    'Open book (PDF)':'किताब खोलें (PDF)', 'Chapters (PDF)':'अध्याय (PDF)', 'Programs folder':'प्रोग्राम फ़ोल्डर',
+    'Open AI chat (after Start-AI)':'एआई चैट खोलें (Start-AI के बाद)',
+    'Open AI chat (after Start-AI 12b)':'एआई चैट खोलें (Start-AI 12b के बाद)' };
+  function text(en, hi) { return hindi ? hi : en; }
+  if (http && local && params.has('share')) {
+    var phones = document.getElementById('phone');
+    params.get('share').split(',').forEach(function (ip) {
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip) || ip.split('.').some(function (n) { return Number(n) > 255; })) return;
+      var item = document.createElement('li');
+      item.textContent = 'http://' + ip + ':' + (location.port || '80') + '/START-HERE.html?lib=' + libPort;
+      phones.appendChild(item);
+    });
+    document.getElementById('addresses').hidden = !phones.children.length;
+  }
+  // A different port is a different origin. The servers need not enable CORS.
+  function probe(port, done) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 3000);
+    fetch('http://' + host + ':' + port + '/', {
+      mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: controller.signal
+    }).then(function () { done(true); }, function () { done(false); })
+      .finally(function () { clearTimeout(timer); });
+  }
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-  function size(b) { return b >= 1e9 ? (b/1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b/1e6)) + ' MB'; }
+  function size(b) {
+    if (b >= 1e9) return (b/1e9).toFixed(1) + ' GB';
+    if (b >= 1e6) return (b/1e6).toFixed(1) + ' MB';
+    return b >= 1e3 ? Math.round(b/1e3) + ' kB' : b + ' B';
+  }
   function links(it) {
     var out = [];
     (it.open || []).forEach(function (o) {
       var href;
-      if (o.via === 'library') href = 'http://' + host + ':' + libPort + '/content/' + o.target + '/';
+      if (o.via === 'ai' && (!local || !aiReady)) {
+        out.push('<span class="missing">' + (local ? text('Run Start-AI to open chat.', 'चैट के लिए Start-AI चलाएँ।')
+          : text('AI is available on the host computer only.', 'एआई सिर्फ़ मुख्य कंप्यूटर पर उपलब्ध है।')) + '</span>');
+        return;
+      }
+      if (o.via === 'library' && !libraryReady) href = null;
+      else if (o.via === 'library') href = 'http://' + host + ':' + libPort + '/content/' + o.target + '/';
       else if (o.via === 'files') href = http ? '/' + o.target : o.target;
       else if (o.via === 'needs-files-server') href = http ? '/' + o.target : null;
       else if (o.via === 'ai') href = 'http://' + host + ':' + aiPort + '/';
       else href = o.target;
-      out.push(href ? '<a href="' + esc(href) + '">' + esc(o.label) + '</a>'
-                    : '<span class="missing">' + esc(o.label) + ' (start the library first)</span>');
+      var label = text(o.label, actions[o.label] || o.label);
+      out.push(href ? '<a href="' + esc(href) + '">' + esc(label) + '</a>'
+                    : '<span class="missing">' + esc(label) + text(' (start the library first)', ' (पहले लाइब्रेरी शुरू करें)') + '</span>');
     });
     return out.join('');
   }
@@ -89,19 +146,66 @@ var MODULES = __MODULES__;
         return it.module === m.id && (!q || (it.title + ' ' + it.description + ' ' + it.topics.join(' ')).toLowerCase().indexOf(q) >= 0);
       });
       if (!items.length) return;
-      html += '<h2>' + esc(m.title) + '</h2><ul class="items">';
+      html += '<h2>' + esc(text(m.title, headings[m.id] || m.title)) + ' <span class="meta">· ' +
+        size(m.bytes) + '</span></h2><ul class="items">';
       items.forEach(function (it) {
-        html += '<li><div class="t">' + esc(it.title) + '</div><div class="d">' + esc(it.description) + '</div>' +
-          '<div class="meta">' + esc(it.topics.join(', ')) + ' · ' + size(it.bytes) + '</div>' +
+        html += '<li><div class="t" lang="en">' + esc(it.title) + '</div><div class="d" lang="en">' + esc(it.description) + '</div>' +
+          '<div class="meta" lang="en">' + esc(it.topics.join(', ')) + ' · ' + size(it.bytes) + '</div>' +
           '<div class="open">' + links(it) + '</div></li>';
       });
       html += '</ul>';
     });
-    document.getElementById('list').innerHTML = html || '<p>Nothing matches. Try a shorter word.</p>';
+    document.getElementById('list').innerHTML = html || '<p>' +
+      text('Nothing matches. Try a shorter word.', 'कोई नतीजा नहीं मिला। अंग्रेज़ी में छोटा शब्द आज़माएँ।') + '</p>';
   }
   var box = document.getElementById('q');
   box.addEventListener('input', function () { render(box.value); });
-  render('');
+  function hasLink(kind) {
+    return CATALOGUE.some(function (item) {
+      return (item.open || []).some(function (link) { return link.via === kind; });
+    });
+  }
+  var archives = hasLink('library'), ai = local && hasLink('ai');
+  var language = document.getElementById('language');
+  var englishPlaceholder = box.placeholder;
+  function status() {
+    note.hidden = http && (!archives || libraryReady);
+    document.getElementById('library').textContent = !archives ? '' : libraryReady ?
+      text('Library running', 'लाइब्रेरी चालू है') : text('Library not connected', 'लाइब्रेरी से कनेक्शन नहीं है');
+    document.getElementById('ai').textContent = !ai ? '' : aiReady ?
+      text('AI running', 'एआई चालू है') : text('AI not running', 'एआई बंद है');
+  }
+  language.hidden = false;
+  language.addEventListener('click', function () {
+    hindi = !hindi;
+    document.documentElement.lang = text('en', 'hi');
+    language.lang = text('hi', 'en');
+    language.textContent = text('हिन्दी', 'English');
+    document.querySelectorAll('[data-hi]').forEach(function (node) {
+      if (!node.dataset.en) node.dataset.en = node.innerHTML;
+      if (hindi) node.textContent = node.dataset.hi;
+      else node.innerHTML = node.dataset.en;
+    });
+    box.placeholder = text(englishPlaceholder, 'अंग्रेज़ी में खोजें, जैसे water, map');
+    box.setAttribute('aria-label', text('Search', 'खोजें'));
+    status(); render(box.value);
+  });
+  function refresh() {
+    if (document.hidden) return;
+    if (http && archives) probe(libPort, function (ready) {
+      if (libraryReady === ready) return;
+      libraryReady = ready; status(); render(box.value);
+    });
+    if (ai) probe(aiPort, function (ready) {
+      if (aiReady === ready) return;
+      aiReady = ready; status(); render(box.value);
+    });
+  }
+  status(); render(''); refresh();
+  if ((http && archives) || ai) {
+    setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', refresh);
+  }
 })();
 </script>
 </body>

@@ -2,6 +2,7 @@ package cc.esdy.ark;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import org.kiwix.libzim.Archive;
 import org.kiwix.libzim.Entry;
@@ -32,11 +33,12 @@ final class ZimSearch {
 
     private ZimSearch() {}
 
-    /** Runs on the caller's thread and may take seconds on a large archive. The archive must stay open. */
-    static List<Result> find(Archive a, String text, int limit) {
+    /** Native calls must finish before disposal. Check for cancellation between calls, including within a page. */
+    static List<Result> find(Archive a, String text, int limit, BooleanSupplier cancelled) {
         List<Result> found = new ArrayList<>();
+        if (limit <= 0 || cancelled.getAsBoolean()) return found;
         try {
-            if (a.hasFulltextIndex()) {
+            if (a.hasFulltextIndex() && !cancelled.getAsBoolean()) {
                 Searcher searcher = null;
                 Query q = null;
                 Search s = null;
@@ -44,14 +46,16 @@ final class ZimSearch {
                 try {
                     searcher = new Searcher(a);
                     q = new Query(text);
+                    if (cancelled.getAsBoolean()) return found;
                     s = searcher.search(q);
+                    if (cancelled.getAsBoolean()) return found;
                     it = s.getResults(0, limit);
-                    while (it.hasNext()) {
+                    while (!cancelled.getAsBoolean() && it.hasNext()) {
                         try {
                             // libzim's Java SearchIterator.next() returns the current Entry and advances to the next one;
                             // reading from the iterator itself afterwards would skip the first match and throw on the last.
                             Entry entry = it.next();
-                            if (entry == null) break;
+                            if (entry == null || cancelled.getAsBoolean()) break;
                             String entryPath = entry.getPath();
                             String entryTitle = entry.getTitle();
                             if (entryTitle == null || entryTitle.isEmpty()) entryTitle = entryPath;
@@ -70,18 +74,20 @@ final class ZimSearch {
                     if (searcher != null) searcher.dispose();
                 }
             }
-            if (found.isEmpty()) { // fall back to title suggestions
+            if (found.isEmpty() && !cancelled.getAsBoolean()) { // fall back to title suggestions
                 SuggestionSearcher searcher = null;
                 SuggestionSearch s = null;
                 SuggestionIterator it = null;
                 try {
                     searcher = new SuggestionSearcher(a);
+                    if (cancelled.getAsBoolean()) return found;
                     s = searcher.suggest(text);
+                    if (cancelled.getAsBoolean()) return found;
                     it = s.getResults(0, limit);
-                    while (it.hasNext()) {
+                    while (!cancelled.getAsBoolean() && it.hasNext()) {
                         try {
                             SuggestionItem item = it.next();
-                            if (item == null) break;
+                            if (item == null || cancelled.getAsBoolean()) break;
                             found.add(new Result(item.getTitle(), item.getPath(), ZimWebClient.isPdf(a, item.getPath())));
                         } catch (Exception end) {
                             android.util.Log.w("EstudelyArk", "suggestions ended early", end);
@@ -99,6 +105,7 @@ final class ZimSearch {
         } catch (Exception e) {
             android.util.Log.w("EstudelyArk", "search failed", e);
         }
+        if (cancelled.getAsBoolean()) found.clear();
         return found;
     }
 }

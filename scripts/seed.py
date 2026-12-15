@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Always-on seeder for an Estudely Ark release: downloads the chosen part of the pack, then seeds it.
 
-  python scripts/seed.py TORRENT SAVE_DIR [--core] [--min-free-gb 20] [--status FILE] [--interface IFACE] [--port N]
+  venv/bin/python -I seed.py TORRENT SAVE_DIR [--core] [--min-free-gb 20] [--status FILE] [--interface IFACE] [--port N]
+
+Set up venv with scripts/requirements-torrent.txt as described in the desktop release checklist.
 
 --core downloads and seeds only the core: the top-level files, KEYS, Core/ and Shared-Readers/
 (AI and Extras stay at priority 0). Built for a shared server:
@@ -11,7 +13,7 @@
 Writes a one-line status every 5 minutes to --status (default SAVE_DIR/../seed-status.txt).
 Resume data is saved next to the status file, so restarts don't re-check everything.
 """
-import argparse, os, shutil, signal, sys, time
+import argparse, os, shutil, signal, tempfile, time
 import libtorrent as lt
 
 ap = argparse.ArgumentParser()
@@ -21,11 +23,14 @@ ap.add_argument("--core", action="store_true")
 ap.add_argument("--min-free-gb", type=float, default=20)
 ap.add_argument("--status")
 ap.add_argument("--interface", help="bind only to this network interface or IP (e.g. eth0); default: all")
-ap.add_argument("--port", type=int, default=6881)
+ap.add_argument("--port", type=int, default=6990)
 a = ap.parse_args()
 
 save = os.path.abspath(a.save)
 os.makedirs(save, exist_ok=True)
+free_gb = shutil.disk_usage(save).free / 1e9
+if free_gb < a.min_free_gb:
+    raise SystemExit(f"REFUSED: free disk {free_gb:.1f} GB is below the {a.min_free_gb} GB floor")
 state_dir = os.path.dirname(save.rstrip("/"))
 status_path = a.status or os.path.join(state_dir, "seed-status.txt")
 resume_path = os.path.join(state_dir, "seed-resume.dat")
@@ -44,13 +49,17 @@ ti = lt.torrent_info(a.torrent)
 params = None
 if os.path.exists(resume_path):
     try:
-        params = lt.read_resume_data(open(resume_path, "rb").read())
-        params.ti = ti
-    except Exception:
-        params = None
+        with open(resume_path, "rb") as f:
+            candidate = lt.read_resume_data(f.read())
+        if candidate.info_hashes != ti.info_hashes():
+            print("ignoring resume data for a different torrent", flush=True)
+        else:
+            params = candidate
+    except Exception as e:  # any unreadable resume file just means a full check
+        print(f"ignoring unreadable resume data: {e}", flush=True)
 if params is None:
     params = lt.add_torrent_params()
-    params.ti = ti
+params.ti = ti
 params.save_path = save
 
 fs = ti.files()
@@ -74,19 +83,34 @@ def on_signal(*_):
 signal.signal(signal.SIGTERM, on_signal)
 signal.signal(signal.SIGINT, on_signal)
 
+def atomic_write(path, data):
+    f = tempfile.NamedTemporaryFile("wb", dir=os.path.dirname(os.path.abspath(path)),
+                                    prefix=f".{os.path.basename(path)}.", delete=False)
+    try:
+        with f:
+            f.write(data)
+        os.replace(f.name, path)
+    finally:
+        if os.path.exists(f.name):
+            os.unlink(f.name)
+
+
 def save_resume():
     h.save_resume_data(lt.torrent_handle.save_info_dict)
-    t = time.time()
-    while time.time() - t < 10:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
         for al in ses.pop_alerts():
             if isinstance(al, lt.save_resume_data_alert):
-                with open(resume_path + ".tmp", "wb") as f:
-                    f.write(lt.write_resume_data_buf(al.params))
-                os.replace(resume_path + ".tmp", resume_path)
+                atomic_write(resume_path, lt.write_resume_data_buf(al.params))
+                return
+            if isinstance(al, lt.save_resume_data_failed_alert):
+                print("resume save failed:", al.message(), flush=True)
                 return
         time.sleep(0.2)
+    print("resume save timed out", flush=True)
 
 last_status = last_resume = 0
+line = ""
 reason = "stopped by signal"
 while not stop:
     for al in ses.pop_alerts():
@@ -99,8 +123,7 @@ while not stop:
         line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')} state={s.state} done={s.total_wanted_done / 1e9:.2f}/{s.total_wanted / 1e9:.2f}GB "
                 f"peers={s.num_peers} seeds={s.num_seeds} up={s.upload_rate / 1e3:.0f}kB/s down={s.download_rate / 1e3:.0f}kB/s "
                 f"uploaded_total={s.all_time_upload / 1e9:.2f}GB disk_free={free:.0f}GB")
-        with open(status_path, "w") as f:
-            f.write(line + "\n")
+        atomic_write(status_path, (line + "\n").encode("utf-8"))
         print(line, flush=True)
         if free < a.min_free_gb:
             reason = f"free disk {free:.1f} GB is below the {a.min_free_gb} GB floor"
@@ -112,5 +135,5 @@ while not stop:
 
 save_resume()
 print("exiting:", reason, flush=True)
-with open(status_path, "a") as f:
-    f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} exited: {reason}\n")
+previous = line + "\n" if line else ""
+atomic_write(status_path, f"{previous}{time.strftime('%Y-%m-%d %H:%M:%S')} exited: {reason}\n".encode("utf-8"))
