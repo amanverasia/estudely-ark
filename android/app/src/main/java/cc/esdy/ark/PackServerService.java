@@ -26,14 +26,13 @@ import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Runs the {@link PackServer} and its NSD advertisement while the user shares the library with another
- * phone. Foreground service with a Stop action and a ten-minute timeout between requests.
+ * phone. The service, not the screen, owns the optional local-only hotspot and idle timer.
  */
 public class PackServerService extends Service {
     static final String CHANNEL = "sharing";
@@ -42,13 +41,18 @@ public class PackServerService extends Service {
     static final String EXTRA_IDS = "ids";
     static final String EXTRA_CODE = "code";
     private static final int NOTIFICATION_ID = 4;
-    private static final long IDLE_LIMIT = 10 * 60 * 1000L;
+    private static final String HOTSPOT = "hotspot", APK = "apk", IDLE = "idle";
 
     private static volatile boolean running;
     private static volatile String code = "";
     private static volatile int port = -1;
+    private static volatile PackServer live;
+    private static volatile String ssid, password;
+    private static volatile boolean offeringApk, offeringBooks, creatingHotspot;
+    private static volatile int idleMinutes;
 
     private PackServer server;
+    private ShareHotspot hotspot;
     private Thread startup;
     private boolean destroyed;
     private NsdDiscovery nsd;
@@ -56,11 +60,11 @@ public class PackServerService extends Service {
     private final Runnable idleCheck = new Runnable() {
         @Override public void run() {
             if (!running || server == null) return;
-            if (server.beginIdleShutdown(IDLE_LIMIT)) {
+            if (!server.isRunning() || server.beginIdleShutdown(idleMinutes * 60_000L)) {
                 stopSelf();
                 return;
             }
-            handler.postDelayed(this, 30_000);
+            handler.postDelayed(this, 5_000);
         }
     };
 
@@ -76,7 +80,17 @@ public class PackServerService extends Service {
     public static List<LocalAddress.Candidate> addresses(Context c) {
         int p = port;
         if (!running || p < 0) return new ArrayList<>();
-        return LocalAddress.choose(candidates(c));
+        return localAddresses(c);
+    }
+
+    private static List<LocalAddress.Candidate> localAddresses(Context c) {
+        List<LocalAddress.Candidate> found = LocalAddress.choose(candidates(c));
+        found.removeIf(a -> !LocalAddress.privateIpv4(a.address));
+        if (creatingHotspot) {
+            // A concurrent Wi-Fi client can be on an entirely different network from the hotspot.
+            found.removeIf(a -> a.kind != LocalAddress.Kind.HOTSPOT && a.kind != LocalAddress.Kind.OTHER);
+        }
+        return found;
     }
 
     static String url(LocalAddress.Candidate a) {
@@ -87,8 +101,32 @@ public class PackServerService extends Service {
         return code;
     }
 
+    static String ssid() { return ssid; }
+    static String password() { return password; }
+    static int port() { return port; }
+    static boolean hasApk() { return offeringApk; }
+    static boolean hasBooks() { return offeringBooks; }
+    static int idleMinutes() { return idleMinutes; }
+    static String room(LocalAddress.Candidate address) {
+        PackServer s = live;
+        return s != null && offeringBooks ? url(address) + "/s/" + s.token() + "/" : "";
+    }
+    static int visitors() {
+        PackServer s = live;
+        return s == null ? 0 : s.visitorCount();
+    }
+    static boolean canOfferApk(Context c) {
+        String[] splits = c.getApplicationInfo().splitSourceDirs;
+        return splits == null || splits.length == 0;
+    }
+
     public static void start(Context c, ArrayList<String> ids, String code) {
+        start(c, ids, code, false, false, 10);
+    }
+
+    static void start(Context c, ArrayList<String> ids, String code, boolean hotspot, boolean apk, int minutes) {
         c.startForegroundService(new Intent(c, PackServerService.class).setAction(ACTION_START)
+                .putExtra(HOTSPOT, hotspot).putExtra(APK, apk).putExtra(IDLE, minutes)
                 .putStringArrayListExtra(EXTRA_IDS, ids).putExtra(EXTRA_CODE, code));
     }
 
@@ -183,24 +221,49 @@ public class PackServerService extends Service {
                 }
                 running = true;
             }
-            startup = new Thread(() -> prepare(engine, ids, givenCode), "ark-share-start");
-            startup.start();
+            int minutes = intent.getIntExtra(IDLE, 10);
+            idleMinutes = minutes == 5 || minutes == 30 ? minutes : 10;
+            offeringApk = intent.getBooleanExtra(APK, false) && canOfferApk(this);
+            offeringBooks = !ids.isEmpty();
+            creatingHotspot = intent.getBooleanExtra(HOTSPOT, false);
+            if (!offeringBooks && !offeringApk) { stopSelf(); return START_NOT_STICKY; }
+            File apk = offeringApk ? new File(getApplicationInfo().sourceDir) : null;
+            startup = new Thread(() -> prepare(engine, ids, givenCode, apk), "ark-share-start");
+            if (creatingHotspot) {
+                hotspot = ShareHotspot.start(this, new ShareHotspot.Callback() {
+                    @Override public void started(String name, String key) {
+                        if (destroyed) return;
+                        ssid = name;
+                        password = key;
+                        startup.start();
+                    }
+                    @Override public void failed(String reason) {
+                        if (destroyed) return;
+                        android.widget.Toast.makeText(PackServerService.this, reason, android.widget.Toast.LENGTH_LONG).show();
+                        stopSelf();
+                    }
+                });
+            } else startup.start();
         } catch (RuntimeException e) {
             failed(e);
         }
         return START_NOT_STICKY;
     }
 
-    private void prepare(LibraryEngine engine, List<String> ids, String givenCode) {
+    private void prepare(LibraryEngine engine, List<String> ids, String givenCode, File apk) {
         try {
-            Map<String, File> files = sharedFiles(engine, new HashSet<>(ids));
+            Map<String, File> files = NearbyOffer.files(engine.catalog, engine.verified(), new HashSet<>(ids),
+                    engine.packDir(), engine.torrentIndex());
             if (Thread.currentThread().isInterrupted()) return;
-            if (files.isEmpty()) throw new IOException("No saved subjects to share");
-            byte[] manifest = read(new File(engine.packDir(), "MANIFEST.tsv"), PackImport.MAX_MANIFEST_BYTES);
-            byte[] signature = read(new File(engine.packDir(), "MANIFEST.tsv.sig"), PackImport.MAX_SIG_BYTES);
-            List<LocalAddress.Candidate> found = LocalAddress.choose(candidates(this));
+            if (files.isEmpty() && apk == null) throw new IOException("No saved items to share");
+            if (apk != null && !apk.isFile()) throw new IOException("This installation cannot be shared");
+            byte[] manifest = readAsset("MANIFEST.tsv", PackImport.MAX_MANIFEST_BYTES);
+            byte[] signature = readAsset("MANIFEST.tsv.sig", PackImport.MAX_SIG_BYTES);
+            if (files.keySet().stream().anyMatch(path -> path.endsWith(".zim")))
+                new org.kiwix.libkiwix.JNIKiwix(getApplicationContext());
+            List<LocalAddress.Candidate> found = localAddresses(this);
             if (Thread.currentThread().isInterrupted()) return;
-            PackServer opened = new PackServer(AppSettings.sharingPort(this), files, manifest, signature, givenCode);
+            PackServer opened = new PackServer(AppSettings.sharingPort(this), files, manifest, signature, givenCode, apk, this);
             // Stop can arrive before the main-thread callback. Give onDestroy
             // ownership of the socket before posting, or close it ourselves.
             synchronized (this) {
@@ -214,14 +277,18 @@ public class PackServerService extends Service {
     }
 
     private void announce(String givenCode, List<LocalAddress.Candidate> found) {
+        if (destroyed) return;
         try {
-            code = givenCode;
+            live = server;
             port = server.port();
-            nsd = new NsdDiscovery(this);
-            nsd.register("Estudely Ark (" + Build.MODEL + ")", server.port());
+            code = givenCode;
+            if (offeringBooks) {
+                nsd = new NsdDiscovery(this);
+                nsd.register("Estudely Ark (" + Build.MODEL + ")", server.port());
+            }
             getSystemService(NotificationManager.class).notify(NOTIFICATION_ID,
                     note(found.isEmpty() ? getString(R.string.wifi_to_share) : getString(R.string.share_address, url(found.get(0)))));
-            handler.postDelayed(idleCheck, 30_000);
+            handler.postDelayed(idleCheck, 5_000);
         } catch (RuntimeException e) {
             failed(e);
         }
@@ -235,24 +302,9 @@ public class PackServerService extends Service {
         stopSelf();
     }
 
-    /** The verified files of the chosen subjects, keyed by pack-relative path. */
-    private static Map<String, File> sharedFiles(LibraryEngine engine, Set<String> chosen) {
-        Map<String, File> out = new LinkedHashMap<>();
-        chosen.retainAll(engine.verified());
-        File pack = engine.packDir();
-        for (String rel : engine.torrentIndex().keySet()) {
-            if (Thread.currentThread().isInterrupted()) break;
-            ModuleCatalog.Module m = engine.catalog.find(ModuleCatalog.folderOf(rel));
-            if (m == null || !chosen.contains(m.id)) continue;
-            File f = new File(pack, rel);
-            if (f.isFile()) out.put(rel, f);
-        }
-        return out;
-    }
-
-    private static byte[] read(File f, int limit) throws IOException {
-        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
-            return BoundedInput.read(in, f.getName(), limit);
+    private byte[] readAsset(String name, int limit) throws IOException {
+        try (java.io.InputStream in = getAssets().open(name)) {
+            return BoundedInput.read(in, name, limit);
         }
     }
 
@@ -267,12 +319,16 @@ public class PackServerService extends Service {
         }
         port = -1;
         code = "";
+        live = null;
+        ssid = password = null;
+        creatingHotspot = offeringApk = offeringBooks = false;
         handler.removeCallbacksAndMessages(null);
         if (nsd != null) {
             nsd.unregister();
             nsd.stopDiscovery();
         }
         if (server != null) server.close();
+        if (hotspot != null) hotspot.close();
         server = null;
         running = false;
         super.onDestroy();

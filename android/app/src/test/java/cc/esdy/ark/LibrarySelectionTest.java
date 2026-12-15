@@ -3,6 +3,7 @@ package cc.esdy.ark;
 import static org.junit.Assert.assertEquals;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.Test;
@@ -50,5 +51,22 @@ public class LibrarySelectionTest {
     @Test public void resumingOneSubjectPausesTheOtherIncompleteOnes() {
         assertEquals(Set.of("repair"), LibrarySelection.resumeOnly(
                 "map", Set.of("food", "map", "repair"), Set.of("food")));
+    }
+
+    @Test public void upgradeKeepsReadableBooksUntilTheFullSubjectIsVerified() {
+        String computing = "Core/07-Computing-and-Documentation", python = computing + "/python.zim",
+                git = computing + "/git.zim", other = "Core/03-Food-and-Growing/water.zim";
+        ModuleCatalog catalog = ModuleCatalog.build(List.of(python, git, other), List.of(8L, 9L, 2L));
+        Set<String> selected = new HashSet<>(Set.of(python, git, computing, other));
+        Set<String> ready = new HashSet<>(Set.of(python));
+        LibrarySelection.foldBooks(catalog, selected, ready);
+        assertEquals(Set.of(computing), LibrarySelection.waiting(selected, ready, Set.of(other)));
+        assertEquals(Set.of(python), LibrarySelection.sharing(selected, ready));
+        assertEquals(Set.of(other), LibrarySelection.prunePaused(Set.of(git, other), selected, ready));
+        ready.add(computing);
+        LibrarySelection.foldBooks(catalog, selected, ready);
+        assertEquals(Set.of(computing, other), selected);
+        assertEquals(Set.of(computing), ready);
+        assertEquals(Set.of(computing), LibrarySelection.sharing(selected, ready));
     }
 }

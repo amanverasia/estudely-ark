@@ -11,7 +11,8 @@ import java.util.Set;
 
 /** One background read for the three library tabs. No filesystem access during rendering. */
 final class LibrarySnapshot {
-    final List<ModuleCatalog.Module> ready = new ArrayList<>(), incomplete = new ArrayList<>();
+    /** Keep complete subjects and independently verified books distinct. */
+    final List<ModuleCatalog.Module> ready = new ArrayList<>(), books = new ArrayList<>(), incomplete = new ArrayList<>();
     final Set<String> selected;
     final Map<String, LibraryEngine.State> states = new LinkedHashMap<>();
     final Map<String, Long> done = new HashMap<>();
@@ -27,13 +28,13 @@ final class LibrarySnapshot {
         LibraryEngine.Subjects subjects = engine.subjects();
         selected = subjects.selected;
         long[] bytes = subjects.progress();
-        for (int i = 0; i < engine.catalog.modules.size(); i++) {
-            ModuleCatalog.Module m = engine.catalog.modules.get(i);
+        for (int i = 0; i < subjects.modules.size(); i++) {
+            ModuleCatalog.Module m = subjects.modules.get(i);
             LibraryEngine.State state = subjects.state(m);
             states.put(m.id, state);
             done.put(m.id, bytes[i]);
-            if (state == LibraryEngine.State.READY) ready.add(m);
-            else if (selected.contains(m.id)) incomplete.add(m);
+            if (state == LibraryEngine.State.READY) (m.isBook() ? books : ready).add(m);
+            else incomplete.add(m);
         }
         running = DownloadService.isRunning();
         paused = engine.pausedByUser();
@@ -56,11 +57,28 @@ final class LibrarySnapshot {
         message = engine.latestMessage();
         metrics = engine.metrics();
         recent = ReadingHistory.recent(context, 3);
+        String prefix = engine.packDir().getAbsolutePath() + "/";
+        recent.removeIf(entry -> !entry.archivePath.startsWith(prefix)
+                || !engine.catalog.coversBook(subjects.verified, entry.archivePath.substring(prefix.length())));
     }
+
+    boolean hasSaved() { return !books.isEmpty() || !ready.isEmpty(); }
+
+    /** A queued upgrade already has these bytes before the torrent reports its first progress. */
+    private long savedBookBytes(ModuleCatalog.Module subject) {
+        if (subject.isBook()) return 0;
+        long bytes = 0;
+        for (ModuleCatalog.Module book : books) if (book.folder.equals(subject.id)) bytes += book.bytes;
+        return bytes;
+    }
+
+    long additionalBytes(ModuleCatalog.Module subject) { return subject.bytes - savedBookBytes(subject); }
+
+    boolean upgrading(ModuleCatalog.Module m) { return selected.contains(m.id) && savedBookBytes(m) > 0; }
 
     long bytes(ModuleCatalog.Module m) {
         return states.get(m.id) == LibraryEngine.State.READY ? m.bytes
-                : Math.min(m.bytes, Math.max(0, done.getOrDefault(m.id, 0L)));
+                : Math.min(m.bytes, Math.max(savedBookBytes(m), done.getOrDefault(m.id, 0L)));
     }
 
     long refreshMillis() {

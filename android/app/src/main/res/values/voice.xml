@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_article">Read article aloud</string>
+    <string name="voice_page">Read page aloud</string>
+    <string name="voice_loading">Preparing audio…</string>
+    <string name="voice_playing">Reading · %1$s</string>
+    <string name="voice_paused">Paused · %1$s</string>
+    <string name="voice_pause">Pause reading</string>
+    <string name="voice_resume">Resume reading</string>
+    <string name="voice_stop">Stop reading</string>
+    <string name="voice_rate">%1$s×</string>
+    <string name="voice_speed">Reading speed</string>
+    <string name="voice_speed_label">Reading speed: %1$s. Change speed</string>
+    <string name="voice_english">English</string>
+    <string name="voice_hindi">Hindi</string>
+    <string name="voice_language">Ark can read English and Hindi aloud. It couldn’t identify either language on this page.</string>
+    <string name="voice_engine_missing">No text-to-speech engine is available. Choose one with offline voices in Android’s text-to-speech settings, then try again.</string>
+    <string name="voice_missing">No installed offline voice for %1$s is available. In Android’s text-to-speech settings, install the voice data for %1$s, then try again. Ark only uses offline voices.</string>
+    <string name="voice_focus">Audio is in use. Try again when the call or other audio has ended.</string>
+    <string name="voice_error">Reading aloud stopped. Check your offline voice in Android’s text-to-speech settings and try again.</string>
+    <string name="voice_no_text">There’s no readable article text here. Open an article and try again.</string>
+    <string name="voice_too_long">This article is too large to read aloud. Try a shorter article.</string>
+</resources>

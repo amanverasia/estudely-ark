@@ -1,5 +1,7 @@
 package cc.esdy.ark;
 
+import static cc.esdy.ark.ui.ArkUi.gb;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -174,7 +176,7 @@ public class DownloadService extends JobService {
             if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(1, note(getString(R.string.starting), -1), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             else startForeground(1, note(getString(R.string.starting), -1));
             synchronized (e) {
-                blocked = blocked(e);
+                blocked = blocked(this, e);
                 if (blocked == null) {
                     // A user start can take over a scheduled download without starting a second worker.
                     if (job != null) {
@@ -205,11 +207,14 @@ public class DownloadService extends JobService {
         return START_NOT_STICKY;
     }
 
-    private String blocked(LibraryEngine e) {
-        if (PackServerService.isRunning()) return getString(R.string.stop_before_download);
-        if (e.isRechecking()) return getString(R.string.check_wait);
-        if (e.isMoving() || LibraryMoveService.isRunning()) return getString(R.string.move_wait);
-        if (ImportService.isRunning()) return getString(R.string.import_wait);
+    /** Also checked before dismissing the catalogue, so waiting for another operation keeps the cart. */
+    static String blocked(Context context, LibraryEngine e) {
+        if (PackServerService.isRunning()) return context.getString(R.string.stop_before_download);
+        if (e.isRechecking()) return context.getString(R.string.check_wait);
+        if (e.isMoving() || LibraryMoveService.isRunning()) return context.getString(R.string.move_wait);
+        if (ImportService.isRunning()) return context.getString(R.string.import_wait);
+        if (!e.storageAvailable()) return e.moveNeedsRecovery() ? e.recoveryMessage()
+                : context.getString(R.string.storage_needed, e.storageName());
         return null;
     }
 
@@ -228,7 +233,7 @@ public class DownloadService extends JobService {
                     getSystemService(NotificationManager.class).cancel(WAITING_NOTE);
                     return false;
                 }
-                if (worker || blocked(e) != null || !e.storageAvailable()
+                if (worker || blocked(this, e) != null
                         || !LibraryEngine.network(this).allows(e.mobileDataAllowed())) {
                     jobFinished(params, true); // retry with Android's backoff, not a live service
                     return true;
@@ -322,13 +327,7 @@ public class DownloadService extends JobService {
                 boolean checking = s.state() == TorrentStatus.State.CHECKING_FILES || s.state() == TorrentStatus.State.CHECKING_RESUME_DATA;
                 if (!checking && !checked) { checked = true; e.unverifyIncomplete(); }
                 if (!checking && e.allWantedDone()) {
-                    // Re-check completion between subjects: the user can add a new download during verification.
-                    for (ModuleCatalog.Module m : e.catalog.modules) {
-                        if (stopRequested || !e.allWantedDone()) break;
-                        if (!e.waiting().contains(m.id)) continue; // paused subjects are not checked
-                        updateNote(getString(R.string.check_subject, m.title(this)), -1);
-                        e.verify(m);
-                    }
+                    e.verifyDownloads(() -> stopRequested, m -> updateNote(getString(R.string.check_subject, m.title(this)), -1));
                     if (stopRequested) break;
                     if (e.allWantedDone()) {
                         boolean good = e.waiting().isEmpty();
@@ -349,7 +348,7 @@ public class DownloadService extends JobService {
                 long done = wp[0], total = Math.max(1, wp[1]);
                 int pct = (int) (100 * done / total);
                 int peers = s.numPeers();
-                updateNote(getString(R.string.download_note, pct, total / 1e9, speed(s.downloadPayloadRate()),
+                updateNote(getString(R.string.download_note, pct, gb(total), speed(s.downloadPayloadRate()),
                         getResources().getQuantityString(R.plurals.peer_count, peers, peers)), pct);
                 if (done != lastDone) { lastDone = done; lastProgress = System.currentTimeMillis(); }
                 boolean stuck = !checking && System.currentTimeMillis() - lastProgress > 45_000;
@@ -364,7 +363,7 @@ public class DownloadService extends JobService {
                         int n = e.fetchFromWebSeed((dBytes, tBytes, rate, file) -> {
                             long t = Math.max(1, tBytes);
                             int p = (int) Math.max(0, Math.min(100, 100 * dBytes / t));
-                            updateNote(getString(R.string.download_note, p, t / 1e9, speed(rate),
+                            updateNote(getString(R.string.download_note, p, gb(t), speed(rate),
                                     getString(R.string.internet_archive)), p);
                         });
                         e.log("Got " + n + " file(s) from the Internet Archive; checking them");

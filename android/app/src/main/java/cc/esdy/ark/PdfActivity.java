@@ -25,8 +25,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -38,6 +40,7 @@ import java.util.concurrent.RejectedExecutionException;
  * The last page read is remembered per file.
  */
 public class PdfActivity extends ArkActivity {
+    static final String BOOKMARK_PAGE = "bookmarkPage";
     static final float MIN_ZOOM = 1f, MAX_ZOOM = 3f;
     /** Widest bitmap rendered (px). Beyond this, a zoomed page is scaled up from this size to limit memory. */
     static final int MAX_RENDER_WIDTH = 2048;
@@ -57,6 +60,10 @@ public class PdfActivity extends ArkActivity {
     private View previous, next, zoomOut, zoomIn;
     private ArkUi ui;
     private PdfTools tools;
+    private VoicePlayer voice;
+    private int spokenPage = -1;
+    private Bookmarks.Toggle bookmark;
+    private Bookmark document;
     private String positionKey, packName;
     private float zoom = 1f;
     private int viewportWidth;
@@ -130,18 +137,35 @@ public class PdfActivity extends ArkActivity {
         ui.applyWindow(this);
         cache.resize(Math.min(cacheBytes(), AppSettings.Limit.PDF_CACHE_MIB.get(this) * 1024 * 1024));
         String path = getIntent().getStringExtra("path");
-        packName = LibraryEngine.get(this).packDir().getName();
+        LibraryEngine engine = LibraryEngine.get(this);
+        File pack = engine.packDir();
+        packName = pack.getName();
         positionKey = PdfPositions.key(path, packName);
         if (b != null) zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, b.getFloat("zoom", 1f)));
         File f = new File(path);
-        setTitle(f.getName());
+        String entry = getIntent().getStringExtra("pdfEntry");
+        String source = entry == null ? Bookmark.relative(pack, f) : getIntent().getStringExtra("pdfArchive");
+        // A cached attachment is only readable while the parent archive is still saved.
+        if ((!BuildConfig.DEBUG || source != null) && engine.readableBook(source) == null) {
+            Toast.makeText(this, R.string.catalog_missing, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        File name = entry == null ? f : new File(entry);
+        String title = entry == null && source != null ? BookCatalog.title(source) : ModuleActivity.label(name);
+        setTitle(name.getName());
+        if (entry == null) {
+            document = Bookmark.of(source, "", 0, title, "");
+        } else if (source != null && f.equals(new File(new File(getCacheDir(), "zim-pdf"), Bookmark.cacheName(source, entry)))) {
+            document = Bookmark.of(source, entry, 0, title, getIntent().getStringExtra("pdfArchiveTitle"));
+        }
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
         ArkUi.edgeToEdge(root);
         LinearLayout toolbar = ui.row();
-        toolbar.setPaddingRelative(ui.dp(8), ui.dp(3), ui.dp(22), ui.dp(3));
-        toolbar.addView(ui.iconButton("back", getString(R.string.to_subject), v -> finish()));
-        TextView heading = ui.heading(ModuleActivity.label(f), 14);
+        toolbar.setPaddingRelative(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3));
+        toolbar.addView(ui.iconButton("back", getString(R.string.back), v -> finish()));
+        TextView heading = ui.heading(title, 14);
         heading.setMaxLines(2);
         heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setPaddingRelative(ui.dp(4), 0, 0, 0);
@@ -152,16 +176,39 @@ public class PdfActivity extends ArkActivity {
             fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
             renderer = new PdfRenderer(fd);
         } catch (Exception e) {
-            TextView error = ui.text(getString(R.string.open_error, f.getName(), e.getMessage()), 14, ui.ink, false);
+            if (getIntent().hasExtra(BOOKMARK_PAGE)) {
+                Toast.makeText(this, R.string.bookmark_unavailable, Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+            TextView error = ui.text(getString(R.string.open_error, name.getName(), e.getMessage()), 14, ui.ink, false);
             error.setPadding(ui.dp(22), ui.dp(20), ui.dp(22), ui.dp(20));
             root.addView(error);
             return;
         }
         totalPages = renderer.getPageCount();
+        int requested = getIntent().getIntExtra(BOOKMARK_PAGE, -1);
+        if (getIntent().hasExtra(BOOKMARK_PAGE) && (requested < 0 || requested >= totalPages)) {
+            Toast.makeText(this, R.string.bookmark_place_missing, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
         aspects = new AspectCache(totalPages);
-        tools = new PdfTools(this, ui, f, totalPages, this::jump);
-        toolbar.addView(ui.iconButton("outline", getString(R.string.pdf_outline), v -> tools.outline()));
-        toolbar.addView(ui.iconButton("text", getString(R.string.pdf_text), v -> tools.text(currentPage())));
+        tools = new PdfTools(this, ui, f, totalPages, this::jump, document);
+        voice = new VoicePlayer(this, ui, R.string.voice_page, () -> tools.listen(currentPage()));
+        toolbar.addView(ui.iconButton("outline", getString(R.string.pdf_outline), v -> {
+            voice.pause();
+            tools.outline();
+        }));
+        toolbar.addView(ui.iconButton("text", getString(R.string.pdf_text), v -> {
+            voice.pause();
+            tools.text(currentPage());
+        }));
+        if (totalPages > 0) toolbar.addView(voice.button);
+        if (document != null && totalPages > 0) {
+            bookmark = new Bookmarks.Toggle(ui);
+            toolbar.addView(bookmark);
+        }
 
         pages = new ListView(this);
         pages.setDivider(new ColorDrawable(ui.paper));
@@ -189,7 +236,11 @@ public class PdfActivity extends ArkActivity {
                 return iv;
             }
         });
-        pages.setOnItemLongClickListener((parent, view, position, id) -> { tools.text(position); return true; });
+        pages.setOnItemLongClickListener((parent, view, position, id) -> {
+            voice.pause();
+            tools.text(position);
+            return true;
+        });
 
         scroller = new ZoomScroller();
         scroller.setFillViewport(true);
@@ -199,6 +250,7 @@ public class PdfActivity extends ArkActivity {
             if (r - l > 0 && r - l != viewportWidth) resize(r - l);
         });
         root.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(voice.panel);
 
         LinearLayout controls = ui.row();
         controls.setGravity(Gravity.CENTER_VERTICAL);
@@ -209,7 +261,10 @@ public class PdfActivity extends ArkActivity {
         controls.addView(previous);
         pageCount = ui.text("", 13, ui.ink, true);
         pageCount.setGravity(Gravity.CENTER);
-        ui.clickable(pageCount, ui.card, 10, v -> tools.goToPage(currentPage()));
+        ui.clickable(pageCount, ui.card, 10, v -> {
+            voice.pause();
+            tools.goToPage(currentPage());
+        });
         pageCount.setEnabled(totalPages > 0);
         controls.addView(pageCount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         zoomOut = zoomButton("−", getString(R.string.zoom_out), -1);
@@ -228,9 +283,10 @@ public class PdfActivity extends ArkActivity {
                 updatePageControls(currentPage());
             }
         });
+        // A bookmarked first page is an explicit destination too. A recreation keeps subsequent scrolling.
         int saved = b != null && b.containsKey("page") ? b.getInt("page")
-                : PdfPositions.read(prefs().getAll(), packName).getOrDefault(positionKey, 0);
-        if (saved > 0 && saved < totalPages) restorePage = saved;
+                : requested >= 0 ? requested : positions().getOrDefault(positionKey, -1);
+        if (saved >= 0 && saved < totalPages) restorePage = saved;
         // If the width is already known, jump now; otherwise the layout listener does it after applyWidth().
         int startPage = restorePage >= 0 ? restorePage : 0;
         if (restorePage >= 0 && viewportWidth > 0) restorePage();
@@ -238,7 +294,24 @@ public class PdfActivity extends ArkActivity {
         updateZoomControls();
     }
 
+    void speakPage(int page, String language, String text) {
+        if (destroyed || isFinishing()) return;
+        if (currentPage() != page) jump(page); // A long-press can select a partially visible page.
+        VoicePlayer.Request request = voice.begin(R.string.pdf_no_text);
+        // Opening the player changes the viewport. Keep the requested page until a real scroll.
+        jumpTarget = spokenPage = page;
+        request.onStop(() -> spokenPage = -1);
+        request.read(language, text);
+    }
+
     private SharedPreferences prefs() { return getSharedPreferences("pdf-positions", MODE_PRIVATE); }
+
+    private Map<String, Integer> positions() {
+        Map<String, Integer> pages = PdfPositions.read(prefs().getAll(), packName);
+        if (document != null && !document.entry.isEmpty())
+            PdfPositions.migrateAttachment(pages, positionKey, document.entry);
+        return pages;
+    }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
@@ -263,10 +336,12 @@ public class PdfActivity extends ArkActivity {
     }
 
     @Override protected void onPause() {
+        if (tools != null) tools.cancelListen();
+        if (voice != null) voice.pause();
         super.onPause();
         if (pages != null) {
             SharedPreferences saved = prefs();
-            String recent = PdfPositions.remember(PdfPositions.read(saved.getAll(), packName), positionKey, currentPage());
+            String recent = PdfPositions.remember(positions(), positionKey, currentPage());
             saved.edit().clear().putString(PdfPositions.RECENT, recent).apply();
         }
     }
@@ -517,6 +592,10 @@ public class PdfActivity extends ArkActivity {
         if (pageCount == null) return;
         int total = totalPages;
         int current = Math.max(0, Math.min(position, Math.max(0, total - 1)));
+        if (spokenPage >= 0 && current != spokenPage) voice.stop();
+        if (bookmark != null && !bookmark.showsPage(current)) {
+            bookmark.show(document.atPage(current));
+        }
         String positionText = getString(R.string.pdf_position, total == 0 ? 0 : current + 1, total);
         pageCount.setText(positionText);
         pageCount.setContentDescription(getString(R.string.pdf_jump_hint, positionText));
@@ -604,6 +683,7 @@ public class PdfActivity extends ArkActivity {
      */
     @Override protected void onDestroy() {
         destroyed = true;
+        if (voice != null) voice.stop();
         if (tools != null) tools.close();
         try {
             renderThread.execute(this::closeRenderer);

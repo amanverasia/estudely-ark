@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="study">अभ्यास</string>
+    <string name="study_add">नया कार्ड</string>
+    <string name="study_make">अभ्यास के लिए कार्ड बनाएँ</string>
+    <string name="study_settings">अभ्यास की सेटिंग</string>
+    <string name="study_choose">बुकमार्क चुनें</string>
+    <string name="study_empty">अपना पहला फ़्लैशकार्ड बनाएँ</string>
+    <string name="study_intro">सेव किया हुआ लेख या PDF का पेज चुनें, फिर सवाल और जवाब लिखें। किताब या बुकमार्क हटाने के बाद भी आप ऑफ़लाइन अभ्यास कर सकते हैं।</string>
+    <string name="study_private">कार्ड इसी डिवाइस पर बुकमार्क से अलग सेव होते हैं। बुकमार्क हटाने पर कार्ड नहीं मिटता।</string>
+    <string name="study_source">मूल सामग्री खोलें: %1$s</string>
+    <string name="study_source_hint">संकेत के लिए मूल सामग्री खोलें</string>
+    <string name="study_question">सवाल</string>
+    <string name="study_answer">जवाब</string>
+    <string name="study_use_saved">सेव किया हुआ नोट या हाइलाइट इस्तेमाल करें</string>
+    <string name="study_replace_answer">जवाब की जगह यह डालें…</string>
+    <string name="study_text_hint">अधिकतम %1$d अक्षर</string>
+    <string name="study_text_required">ज़्यादा से ज़्यादा %1$d अक्षर लिखें। इसे खाली न छोड़ें।</string>
+    <string name="study_edit">कार्ड बदलें</string>
+    <string name="study_edit_label">कार्ड बदलें: %1$s, %2$s</string>
+    <string name="study_saved">कार्ड सेव हो गया</string>
+    <string name="study_delete">कार्ड मिटाएँ</string>
+    <string name="study_delete_hint">यह कार्ड और इसकी प्रगति मिटाएँ? बुकमार्क वैसा ही रहेगा।</string>
+    <string name="study_discard">बदलाव हटाएँ</string>
+    <string name="study_discard_hint">कार्ड में किए गए बदलाव सेव किए बिना वापस जाएँ?</string>
+    <string name="study_reset">प्रगति रीसेट करें</string>
+    <string name="study_reset_hint">दोहराने की तारीखें, क्विज़ के अंक और रोज़ की प्रगति मिटाएँ? सभी कार्ड फिर से दोहराने के लिए तैयार होंगे। कार्ड और लक्ष्य बने रहेंगे।</string>
+    <string name="study_delete_all">अभ्यास का डेटा मिटाएँ</string>
+    <string name="study_delete_all_hint">इस डिवाइस से सभी कार्ड, प्रगति और रोज़ का लक्ष्य हमेशा के लिए मिटाएँ? बुकमार्क, नोट और हाइलाइट बने रहेंगे।</string>
+    <string name="study_damaged">अभ्यास का डेटा पढ़ा नहीं जा सका। बैकअप से डेटा वापस लाएँ या फिर से शुरू करने के लिए इस डिवाइस का अभ्यास डेटा मिटाएँ।</string>
+    <string name="study_full">इस कार्ड के लिए जगह नहीं है। पहले टेक्स्ट छोटा करें या कोई कार्ड मिटाएँ।</string>
+    <string name="study_changed">अभ्यास का डेटा कहीं और बदल गया है। नए कार्ड देखने के लिए अभ्यास फिर से खोलें।</string>
+    <string name="study_goal">रोज़ का लक्ष्य</string>
+    <string name="study_goal_hint">आप रोज़ कितने कार्ड का अभ्यास करना चाहते हैं? दोहराने या क्विज़ में हर कार्ड दिन में एक बार गिना जाता है। लक्ष्य बंद करने के लिए 0 लिखें। अधिकतम लक्ष्य %1$d है।</string>
+    <string name="study_goal_range">0 से %1$d तक की संख्या लिखें।</string>
+    <string name="study_progress">आज: %2$d में से %1$d कार्ड</string>
+    <string name="study_stats">दोहराए गए: %1$d · क्विज़ में सही जवाब: %2$d/%3$d</string>
+    <string name="study_new">नया · अभी दोहराएँ</string>
+    <string name="study_due_now">अभी दोहराएँ</string>
+    <string name="study_next_review">%1$s को दोहराएँ</string>
+    <string name="study_caught_up">अभी कोई कार्ड दोहराना बाकी नहीं है। आप कभी भी क्विज़ दे सकते हैं।</string>
+    <string name="study_round_hint">एक बार में ज़्यादा से ज़्यादा %1$d कार्ड। क्विज़ में सभी कार्ड में से सवाल चुने जाते हैं। दोहराने की तारीखें नहीं बदलतीं।</string>
+    <string name="study_quiz">छोटा क्विज़</string>
+    <string name="study_review">कार्ड दोहराएँ</string>
+    <string name="study_position">%2$d में से कार्ड %1$d</string>
+    <string name="study_response">आपका जवाब</string>
+    <string name="study_matching">सेव किया हुआ जवाब लिखें। बड़े या छोटे अक्षर और अतिरिक्त स्पेस से फ़र्क नहीं पड़ता।</string>
+    <string name="study_check">जवाब जाँचें</string>
+    <string name="study_correct">सही जवाब</string>
+    <string name="study_incorrect">सेव किए हुए जवाब से अलग है</string>
+    <string name="study_your_answer">आपका जवाब: %1$s</string>
+    <string name="study_reveal">जवाब देखें</string>
+    <string name="study_again">याद नहीं था · फिर दोहराएँ</string>
+    <string name="study_complete">दौर पूरा हुआ</string>
+    <string name="study_result">%2$d में से %1$d सही</string>
+    <string name="study_recalled">%2$d में से %1$d याद थे</string>
+    <string name="study_return">अभ्यास पर लौटें</string>
+    <string name="study_quiz_again">एक और क्विज़ दें</string>
+    <plurals name="study_today">
+        <item quantity="one">आज %1$d कार्ड का अभ्यास किया</item>
+        <item quantity="other">आज %1$d कार्ड का अभ्यास किया</item>
+    </plurals>
+    <plurals name="study_cards">
+        <item quantity="one">%1$d कार्ड · बदलने के लिए टैप करें</item>
+        <item quantity="other">%1$d कार्ड · बदलने के लिए टैप करें</item>
+    </plurals>
+    <plurals name="study_due">
+        <item quantity="one">%1$d कार्ड दोहराएँ</item>
+        <item quantity="other">%1$d कार्ड दोहराएँ</item>
+    </plurals>
+    <plurals name="study_remembered">
+        <item quantity="one">याद था · %1$d दिन बाद दोहराएँ</item>
+        <item quantity="other">याद था · %1$d दिन बाद दोहराएँ</item>
+    </plurals>
+</resources>

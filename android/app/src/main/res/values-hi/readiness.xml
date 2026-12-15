@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="readiness_title">ऑफ़लाइन की तैयारी</string>
+    <string name="readiness_refresh">फिर देखें</string>
+    <string name="readiness_loading">सेव की हुई फ़ाइलें जाँची जा रही हैं…</string>
+    <string name="readiness_error">लाइब्रेरी नहीं खुली। स्टोरेज जाँचें और फिर से देखें।</string>
+    <string name="readiness_offline">ऑफ़लाइन क्या चलेगा</string>
+    <string name="readiness_no_books">कोई किताब या अध्याय नहीं चुना गया है।</string>
+    <string name="readiness_book_count">किताबें और अध्याय: चुने गए %2$d में से %1$d उपलब्ध</string>
+    <string name="readiness_formats">ZIM संग्रह: %1$d · PDF: %2$d</string>
+    <string name="readiness_map_ready">भारत का नक्शा और जगहों की खोज ऑफ़लाइन उपलब्ध हैं।</string>
+    <string name="readiness_map_absent">भारत का नक्शा सेव नहीं है।</string>
+    <string name="readiness_map_unfinished">भारत का नक्शा अभी तैयार नहीं है। डाउनलोड और जाँच पूरी करें।</string>
+    <string name="readiness_map_damaged">भारत का नक्शा उपलब्ध नहीं है। नक्शे की कुछ फ़ाइलें जाँचनी होंगी।</string>
+    <string name="readiness_unavailable">लाइब्रेरी का स्टोरेज उपलब्ध होने तक किताबें और नक्शे नहीं खुलेंगे।</string>
+    <string name="readiness_as_of">%1$s पर अपडेट किया गया</string>
+    <string name="readiness_browse">किताबें और नक्शा देखें</string>
+
+    <string name="readiness_verification">लाइब्रेरी की जाँच</string>
+    <string name="readiness_no_check">पूरी जाँच सफल होने का कोई रिकॉर्ड नहीं है।</string>
+    <string name="readiness_clock">पिछली जाँच की तारीख भविष्य की है। फ़ोन की घड़ी जाँचें और पूरी जाँच फिर चलाएँ।</string>
+    <string name="readiness_last_check">पिछली बार पूरी जाँच सफल हुई: %1$s</string>
+    <string name="readiness_stale">कम से कम %1$d दिन हो गए हैं। ऑफ़लाइन जाने से पहले फिर जाँचें।</string>
+    <string name="readiness_manifest_error">हस्ताक्षर वाली फ़ाइल सूची नहीं मिली या मान्य नहीं है।</string>
+    <plurals name="readiness_missing">
+        <item quantity="one">सेव की हुई %1$d फ़ाइल नहीं मिली, पढ़ी नहीं जा सकी या उसका आकार गलत है।</item>
+        <item quantity="other">सेव की हुई %1$d फ़ाइलें नहीं मिलीं, पढ़ी नहीं जा सकीं या उनका आकार गलत है।</item>
+    </plurals>
+    <string name="readiness_quick_check">हस्ताक्षर वाली सूची मान्य है। ‘फिर देखें’ से पहले जाँची गई फ़ाइलों का आकार और उन्हें पढ़ पाने की जाँच होती है। पूरी जाँच में फ़ाइलों की सामग्री भी ऑफ़लाइन जाँची जाती है।</string>
+    <string name="readiness_check_repair">पूरी जाँच चलाएँ। फिर डाउनलोड में जाकर विफल आइटम ठीक करें।</string>
+    <string name="readiness_save_first">पहले कोई किताब, विषय या नक्शा सेव करें।</string>
+    <string name="readiness_verify">पूरी जाँच चलाएँ</string>
+
+    <string name="readiness_downloads">डाउनलोड की सूची</string>
+    <string name="readiness_queue_empty">कोई डाउनलोड अधूरा नहीं है।</string>
+    <string name="readiness_queue">अधूरे: %1$d · रोके गए: %2$d · विफल: %3$d</string>
+    <string name="readiness_left">रोके गए आइटम मिलाकर लगभग %1$s डाउनलोड करना बाकी है।</string>
+    <string name="readiness_retry">विफल आइटम ठीक करने के लिए डाउनलोड में जाकर फिर कोशिश करें।</string>
+    <string name="readiness_no_internet">इंटरनेट कनेक्शन नहीं है। ऑफ़लाइन इस्तेमाल के लिए सेव की गई फ़ाइलें अब भी खोल सकते हैं।</string>
+    <string name="readiness_repair">डाउनलोड में जाकर ठीक करें</string>
+    <string name="readiness_open_downloads">डाउनलोड खोलें</string>
+
+    <string name="readiness_storage">लाइब्रेरी का स्टोरेज</string>
+    <string name="readiness_short">सभी डाउनलोड के लिए जगह कम पड़ सकती है। जगह खाली करें या लाइब्रेरी का स्थान बदलें।</string>
+    <string name="readiness_low">जगह कम है। कोशिश करें कि डाउनलोड के बाद %1$s जगह खाली रहे।</string>
+    <string name="readiness_phone_parts">दूसरे फ़ोन से अधूरी कॉपी: %1$s</string>
+    <string name="readiness_card_missing">SD कार्ड उपलब्ध नहीं है। जिस कार्ड पर लाइब्रेरी है, उसे फिर लगाएँ और ‘फिर देखें’ पर टैप करें।</string>
+    <string name="readiness_storage_blocked">स्टोरेज उपलब्ध नहीं है या बदल गया है। स्टोरेज जाँचें और फिर से देखें।</string>
+
+    <string name="readiness_age">सामग्री कितनी पुरानी है</string>
+    <string name="readiness_archives">संग्रहों के संस्करण: %1$s</string>
+    <string name="readiness_pdfs">PDF के संस्करण: %1$s</string>
+    <string name="readiness_range">%1$s से %2$s तक</string>
+    <plurals name="readiness_months">
+        <item quantity="one">जिन संग्रहों की तारीख पता है, उनमें सबसे पुराना %1$d महीना पुराना है।</item>
+        <item quantity="other">जिन संग्रहों की तारीख पता है, उनमें सबसे पुराना %1$d महीने पुराना है।</item>
+    </plurals>
+    <plurals name="readiness_unknown_dates">
+        <item quantity="one">%1$d किताब या अध्याय के संस्करण की तारीख पता नहीं है।</item>
+        <item quantity="other">%1$d किताबों या अध्यायों के संस्करण की तारीख पता नहीं है।</item>
+    </plurals>
+    <string name="readiness_edition_note">संस्करण की तारीखें फ़ाइलों के नाम से ली गई हैं। अंदर की जानकारी इससे भी पुरानी हो सकती है।</string>
+    <string name="readiness_tile_build">भारत के नक्शे की टाइलें %1$s को बनी थीं। सड़कों और जगहों की जानकारी इससे पुरानी हो सकती है।</string>
+    <string name="readiness_tile_unknown">भारत के नक्शे की टाइलें कब बनी थीं, यह पता नहीं है।</string>
+
+    <string name="readiness_nearby_on">आस-पास के फ़ोन से शेयर करना चालू है।</string>
+    <string name="readiness_nearby_off">आस-पास के फ़ोन से शेयर करना बंद है।</string>
+    <string name="readiness_app_only">अभी Ark ऐप शेयर कर सकते हैं। किताबें भी शेयर करने के लिए पहले उन्हें सेव करें।</string>
+    <string name="readiness_share_check">शेयर करने से पहले लाइब्रेरी जाँचें।</string>
+    <plurals name="readiness_shareable">
+        <item quantity="one">सेव किया हुआ %1$d आइटम वाई-फ़ाई या हॉटस्पॉट से शेयर कर सकते हैं।</item>
+        <item quantity="other">सेव किए हुए %1$d आइटम वाई-फ़ाई या हॉटस्पॉट से शेयर कर सकते हैं।</item>
+    </plurals>
+    <string name="readiness_seed_on">बैकग्राउंड में शेयर करना चालू है · चार्ज करते समय, बिना डेटा सीमा वाले कनेक्शन पर</string>
+    <string name="readiness_seed_off">बैकग्राउंड में शेयर करना बंद है</string>
+    <string name="readiness_seeding">बैकग्राउंड में शेयर किया जा रहा है।</string>
+    <string name="readiness_wait_seed">बैकग्राउंड में शेयर करना पूरा होने तक इंतज़ार करें।</string>
+    <string name="readiness_share">आस-पास शेयर करने के विकल्प देखें</string>
+
+    <string name="readiness_voice_title">पढ़कर सुनाएँ (वैकल्पिक)</string>
+    <string name="readiness_voice_prompt">जाँचें कि Android में अंग्रेज़ी और हिन्दी की कौन-सी ऑफ़लाइन आवाज़ें हैं। किताब का कोई पाठ नहीं भेजा जाता।</string>
+    <string name="readiness_voice_check">ऑफ़लाइन आवाज़ें जाँचें</string>
+    <string name="readiness_voice_checking">इंस्टॉल की गई आवाज़ें जाँची जा रही हैं…</string>
+    <string name="readiness_voice_error">आवाज़ें नहीं जाँची जा सकीं। Android की सेटिंग में टेक्स्ट-टू-स्पीच इंजन जाँचें।</string>
+    <string name="readiness_voice_result">Android के मुताबिक ऑफ़लाइन आवाज़ें\nअंग्रेज़ी: %1$s · हिन्दी: %2$s</string>
+    <string name="readiness_voice_found">मिली</string>
+    <string name="readiness_voice_absent">नहीं मिली</string>
+</resources>

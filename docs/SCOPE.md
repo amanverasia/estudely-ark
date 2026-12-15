@@ -32,7 +32,8 @@ It is **not** a hotspot appliance, a Raspberry Pi build or a new internet servic
 | Internet Archive | Yes, but as the very last step, after the release is final and Aman approves the upload | 16 Nov 2026 |
 | Signing key | Aman creates it on their own machine just before the first public release | 16 Nov 2026 |
 | Internet sharing | Stays with BitTorrent (swarm, always-on seeder, Internet Archive web seed). No second internet transfer path (Tailcat, magic-wormhole and similar relay-based tools considered and dropped). Phone-to-phone sharing is for the offline, same-place case only; next step is a local hotspot + QR code flow | 9 Dec 2026 |
-| QR sharing (future) | Phone-to-phone sharing may move to one QR code plus a local-only hotspot (no router needed). Camera, Nearby devices (Android 13+) and location (Android 8-12) permissions are acceptable, requested only when the user shares or receives, each after an in-app explanation. Phones without the app should be able to get the APK from the sharing phone (Wi-Fi QR code plus a browser download page). Prototype and real-phone tests later, not scheduled | 9 Dec 2026 |
+| QR sharing | Offer one QR code plus a local-only hotspot (no router needed). Camera, Nearby devices (Android 13+) and location (Android 8-12) permissions for sharing are requested only when the user shares or receives, each after an in-app explanation. Offer an optional single-APK browser download for people without the app. | 9 Dec 2026, scheduled 15 Dec |
+| Next Android release | Go directly from 2.4 to **3.0**. Develop all the remaining roadmap items together; 2.5–2.8 are development checkpoints. Keep the signed desktop pack at v1.0. | 15 Dec 2026 |
 
 ## 3. Phases
 
@@ -64,7 +65,7 @@ Out of scope for v1:
 - Seeds in the background with explicit user settings: Wi-Fi only / mobile data allowed, charging only, storage cap.
 - **Local sharing** matters more than internet seeding once the internet is gone: phone-to-phone over Wi-Fi Direct / hotspot, and acting as a local library server. Sharing over the internet stays BitTorrent's job (decision, 9 Dec 2026).
 - Verifies every module against the signed manifest, whatever channel it came from.
-- Install Estudely Ark from [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or download a signed APK from [GitHub releases](https://github.com/amanverasia/estudely-ark/releases/latest). An F-Droid listing is planned for early 2027. The v1 pack bundles only the Kiwix and Organic Maps APKs. The local sharing server serves library content. Offline sharing of the Estudely Ark APK is tracked in [the phone-to-phone sharing plan](PHONE-TO-PHONE.md) (issue #20).
+- Install Estudely Ark from [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or download a signed APK from [GitHub releases](https://github.com/amanverasia/estudely-ark/releases/latest). An F-Droid listing is planned for early 2027. The v1 pack bundles only the Kiwix and Organic Maps APKs. Android 3.0 adds [optional sharing of single-APK installations](PHONE-TO-PHONE.md).
 - iOS: read and import only. iOS suspends background networking and Apple has historically rejected BitTorrent clients.
 
 **Decided 17 Nov 2026 (Aman), after the prototype (see PROTOTYPE-RESULTS):**
@@ -91,7 +92,37 @@ Aman asked for the 2.0.2 settings/reader fixes and the larger SD-card job to be 
 
 The library can stay in internal app storage or in Ark's app-specific folder on a removable SD card; no broad storage permission is used. A foreground-service move copies every file, reads back and SHA-256-checks the copy, fsyncs the journal and copied directory entries, then durably switches location before deleting the source. Cancellation preserves the source. A journal and hash manifest support background crash/power-loss recovery; recovery validates the active copy before deleting the other one and follows no symlinks. A missing card blocks reading/downloads/sharing with an explanation rather than silently creating an internal replacement library. Physical SD-card hardware remains to be tested; emulator evidence is in [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md).
 
-### v3: Mesh and radio
+### Android: smaller libraries and saved reading (started 15 Dec 2026)
+
+The Android 2.5 development build uses the bundled v1 torrent to offer offline title search,
+individual ZIM and PDF downloads, seven editable starter collections and an optional storage
+budget. The India map and its viewer stay together. A book is ready only after verification
+against the signed manifest with the app's pinned key. Upgrading to a full subject keeps saved
+books readable until the subject verifies. Standard drive imports operate on whole subjects.
+Android 3.0 adds individual books to nearby sharing and the signed edition comparison.
+
+Bookmarks, notes, text highlights and named reading lists stay on the device, outside the
+shared library. Bookmarks identify an article or PDF page within a pack file, independently
+of the current storage location, Continue reading and automatic page positions.
+
+### Android 3.0: one release after 2.4 (approved 15 Dec 2026)
+
+[Android 3.0](publishing/release-notes-v3.0.md) combines the smaller-library and reading
+work above with local sharing (QR, hotspot, browser reading, resumable copies and book
+exchange), offline voices, regional discovery, study and map tools, signed edition reuse,
+personal backups and readiness. The [upgrade checks](PROTOTYPE-RESULTS.md#android-30-signed-release-checks-15-dec-2026)
+cover the direct 2.4 → 3.0 upgrade. There are no intermediate releases.
+Ask Ark begins with local, cited passages; the mesh experiment uses local fixtures. Regional
+pack additions, model downloads and physical radio deployments are separate decisions.
+
+- [Nearby library](PHONE-TO-PHONE.md) serves a reviewed selection. Each direction needs its
+  own approval, and no one needs to share a personal reading profile.
+- [Regional content](REGIONAL-CONTENT.md) distinguishes available languages from planned sources.
+  [Edition reuse](EDITION-UPGRADES.md) compares a local signed source to the app's pinned target.
+- [Ask Ark](ASK-ARK.md) searches verified sources without a model. [Mesh lab](MESH-LAB.md)
+  measures reference sizes and simulates loss; it adds no radio service to the app.
+
+### Mesh and radio research
 
 LoRa (Meshtastic) carries about 1 kbps raw. Sending Simple Wikipedia over it would take roughly 9 months of continuous airtime, so radio will never carry the files. It is for:
 - **Ask the library:** a node holding the pack and a model answers short text questions over the mesh, with a citation.

@@ -15,8 +15,18 @@ val building = gradle.startParameter.taskNames.joinToString(" ")
 val releaseBuild = building.contains("Release", ignoreCase = true)
 
 // Version codes: base * 10 + ABI (1 armeabi-v7a, 2 arm64-v8a, 3 x86_64; 0 universal and debug).
-val baseVersionCode = 240
+val baseVersionCode = 300
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 3)
+
+// Only these signed files belong in the APK, never unrelated test fixtures.
+abstract class TargetManifest : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val signedFiles: ConfigurableFileCollection
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+    @TaskAction fun copyFiles() {
+        signedFiles.forEach { it.copyTo(assets.file(it.name).get().asFile, overwrite = true) }
+    }
+}
 
 android {
     namespace = "cc.esdy.ark"
@@ -27,7 +37,7 @@ android {
         targetSdk = 36
         testInstrumentationRunner = "cc.esdy.ark.ArkInstrumentation"
         versionCode = baseVersionCode * 10
-        versionName = "2.4"
+        versionName = "3.0"
     }
     signingConfigs {
         if (signingProps.getProperty("storeFile") != null) create("release") {
@@ -57,6 +67,8 @@ android {
             isUniversalApk = true // one APK for every phone, to pass around offline
         }
     }
+    // Both languages must work offline, including for visitors using the other language.
+    bundle { language { enableSplit = false } }
     // libkiwix also ships 32-bit x86; libtorrent4j doesn't, so that ABI could never run. Leave it out.
     packaging {
         jniLibs { excludes += "lib/x86/**" }
@@ -69,6 +81,8 @@ android {
     // Calls newer than minSdk crashed 2.0/2.0.1 at launch on Android 8-12. Make that a release-build error.
     lint { fatal += "NewApi"; checkReleaseBuilds = true }
     buildFeatures { buildConfig = true }
+    // The signed target file list lets the edition importer work on an empty, offline phone.
+    sourceSets.getByName("androidTest").assets.srcDir("src/test/resources")
     androidResources { noCompress += listOf("torrent") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -78,6 +92,10 @@ android {
 
 androidComponents {
     onVariants { variant ->
+        val manifest = tasks.register<TargetManifest>("copy${variant.name.replaceFirstChar { it.uppercase() }}TargetManifest") {
+            signedFiles.from("src/test/resources/MANIFEST.tsv", "src/test/resources/MANIFEST.tsv.sig")
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(manifest, TargetManifest::assets)
         variant.outputs.forEach { out ->
             val abi = out.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }?.identifier
             out.versionCode.set(baseVersionCode * 10 + (abiCodes[abi] ?: 0))
@@ -86,6 +104,8 @@ androidComponents {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.4")
+    implementation("org.jsoup:jsoup:1.24.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     // Use a single BC version throughout, rather than the port's older jdk15to18 jars.
     implementation("org.bouncycastle:bcpkix-jdk18on:1.86")

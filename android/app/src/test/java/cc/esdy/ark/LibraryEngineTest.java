@@ -2,6 +2,9 @@ package cc.esdy.ark;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -74,5 +77,30 @@ public class LibraryEngineTest {
         long[] wanted = LibraryEngine.sumWantedProgress(
                 catalog, new HashSet<>(Set.of("Core/02-Health-and-Sanitation")), rels, sizes, prog);
         assertArrayEquals(new long[]{500L, 1200L}, wanted);
+    }
+
+    @Test public void individualSelectionMatchesSignedEntryAndProgressWithoutItsSiblings() throws Exception {
+        String folder = "Core/02-Health-and-Sanitation";
+        String a = folder + "/Guide/A.pdf", b = folder + "/Other/A.pdf", c = folder + "/library.zim";
+        String tile = "Core/05-Maps/Desktop-Map/india.pmtiles";
+        ModuleCatalog catalog = ModuleCatalog.build(List.of(a, b, c, tile), List.of(80L, 60L, 40L, 1000L));
+        assertNull(catalog.find(tile));
+        assertFalse(LibraryEngine.wanted(catalog, tile, Set.of(tile)));
+        assertFalse(LibraryEngine.wanted(catalog, folder + "/invented.pdf", Set.of(folder + "/invented.pdf")));
+        assertTrue(catalog.coversBook(Set.of(folder), b));
+        assertFalse(catalog.coversBook(Set.of(a), b));
+        List<String> paths = Arrays.asList(null, "MANIFEST.tsv", "MANIFEST.tsv.sig", a, b, c, tile);
+        long[] sizes = {20, 10, 3, 80, 60, 40, 1000}, done = {20, 10, 3, 80, 15, 5, 10};
+        assertArrayEquals(new long[]{98, 133},
+                LibraryEngine.sumWantedProgress(catalog, Set.of(a, c), paths, sizes, done));
+        assertArrayEquals(new long[]{113, 193},
+                LibraryEngine.sumWantedProgress(catalog, Set.of(a, folder), paths, sizes, done));
+        assertArrayEquals(new long[]{100, 80, 5}, LibraryEngine.sumModuleProgress(
+                List.of(catalog.find(folder), catalog.find(a), catalog.find(c)), paths, sizes, done));
+        String hash = "f".repeat(64);
+        PackImport.Manifest manifest = PackImport.parse((a + "\t80\t" + hash + "\n" + b + "\t60\t" + hash
+                + "\n" + c + "\t40\t" + hash).getBytes(StandardCharsets.UTF_8), "sig");
+        assertEquals(List.of(manifest.entries.get(a)), manifest.filesFor(catalog.find(a)));
+        assertEquals(3, manifest.filesFor(catalog.find(folder)).size());
     }
 }

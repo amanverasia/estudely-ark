@@ -22,9 +22,7 @@ import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -166,30 +164,13 @@ public class LibrarySearchActivity extends ArkActivity {
         LibraryEngine engine = LibraryEngine.get(this);
         if (request.isCancelled() || !engine.storageAvailable() || engine.isMoving()) return found;
         File packDir = engine.packDir();
-        LibraryEngine.Subjects subjects = engine.subjects();
-        for (ModuleCatalog.Module m : engine.catalog.modules) {
+        for (ModuleCatalog.Module book : engine.catalog.booksIn(engine.verified())) {
             if (request.isCancelled()) break;
-            if (subjects.state(m) != LibraryEngine.State.READY) continue;
-            walk(new File(packDir, m.folder), m, found, request);
+            if (!book.id.endsWith(".zim")) continue;
+            File file = SubjectFiles.readable(packDir, book.id, book.bytes);
+            if (file != null) found.add(new Source(file, engine.catalog.find(book.folder)));
         }
         return found;
-    }
-
-    private static void walk(File dir, ModuleCatalog.Module module, List<Source> out,
-                             LibrarySearchWork.Request request) {
-        if (request.isCancelled()) return;
-        File[] files = dir.listFiles();
-        if (files == null || request.isCancelled()) return;
-        Arrays.sort(files);
-        for (File f : files) {
-            if (request.isCancelled()) return;
-            if (Files.isSymbolicLink(f.toPath())) continue;
-            if (f.isDirectory()) {
-                walk(f, module, out, request);
-            } else if (f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".zim")) {
-                out.add(new Source(f, module));
-            }
-        }
     }
 
     private void clearResults() {

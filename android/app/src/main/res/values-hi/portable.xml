@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="portable_title">बैकअप लें और वापस लाएँ</string>
+    <string name="portable_includes">अपने बुकमार्क, नोट, पठन सूचियाँ, हाइलाइट, पढ़ने का इतिहास, PDF के पेज, अभ्यास के कार्ड और प्रगति दूसरे फ़ोन पर ले जाएँ। पढ़ने की सेटिंग भी साथ जाएँगी।</string>
+    <string name="portable_excludes">किताबें, जगह की जानकारी, डाउनलोड और शेयर करने की सेटिंग इसी फ़ोन पर रहेंगी।</string>
+    <string name="portable_export">निजी डेटा का बैकअप लें</string>
+    <string name="portable_private">फ़ाइल अपने डिवाइस या उससे जुड़ी ड्राइव पर सेव करें। यह एन्क्रिप्ट नहीं होती। जिसके पास फ़ाइल होगी, वह आपके नोट पढ़ सकेगा।</string>
+    <string name="portable_save">बैकअप सेव करें</string>
+    <string name="portable_import">बैकअप से डेटा वापस लाएँ</string>
+    <string name="portable_import_hint">.arkbackup फ़ाइल चुनकर देखें कि उसमें क्या है और कौन सी किताबें फ़ोन पर नहीं हैं। बदलाव करने से पहले आप सब कुछ देख सकते हैं।</string>
+    <string name="portable_choose">बैकअप चुनें</string>
+    <string name="portable_review">डेटा वापस लाने से पहले जाँचें</string>
+    <string name="portable_file">बैकअप में</string>
+    <string name="portable_here">अभी इस फ़ोन पर</string>
+    <string name="portable_damaged_here">इस फ़ोन का कुछ डेटा पढ़ नहीं पाए। आप बैकअप का डेटा उसकी जगह रख सकते हैं, लेकिन दोनों को मिला नहीं सकते।</string>
+    <string name="portable_counts">बुकमार्क: %1$d · नोट: %2$d\nपठन सूचियाँ: %3$d · हाइलाइट: %4$d\nहाल के लेख: %5$d · PDF में पढ़े गए पेज: %6$d\nअभ्यास के कार्ड: %7$d · पढ़ने की सेटिंग: %8$d</string>
+    <string name="portable_available">पहचानी गई सभी किताबें इस फ़ोन पर उपलब्ध हैं।</string>
+    <string name="portable_missing">इस फ़ोन पर अनुपलब्ध किताबें: %1$d</string>
+    <string name="portable_list_missing">अनुपलब्ध किताबों की पूरी सूची देखें</string>
+    <string name="portable_keep_missing">किताब न होने पर भी Ark आपकी पढ़ने की जगहें याद रखता है। उन्हें खोलने के लिए वही किताब जोड़ें या अपना SD कार्ड फिर से लगाएँ। डेटा वापस लाने पर कोई डाउनलोड शुरू नहीं होगा।</string>
+    <string name="portable_attachments">संग्रह के अंदर की PDF में पढ़ा गया पेज, उस PDF को दोबारा खोलने पर ही पहचाना जा सकता है।</string>
+    <string name="portable_after_merge">डेटा मिलाने के बाद</string>
+    <string name="portable_merge_hint">सूचियाँ और हाइलाइट मिलाएँ। अंतर होने पर इस फ़ोन के नोट, PDF के पेज, अभ्यास की प्रगति और सेटिंग रखी जाएँगी। इतिहास में सबसे हाल के 20 संग्रह रहेंगे। ज़्यादा से ज़्यादा 512 PDF के पेज याद रखे जाएँगे। पहले इस फ़ोन के पेज रखे जाएँगे।</string>
+    <string name="portable_merge">इस फ़ोन के डेटा से मिलाएँ</string>
+    <string name="portable_over_limit">मिलाने पर डेटा Ark की सीमा से ज़्यादा हो जाएगा। पहले कुछ सेव किए हुए आइटम या हाइलाइट हटाएँ।</string>
+    <string name="portable_replace">निजी डेटा बदलें</string>
+    <string name="portable_replace_hint">सिर्फ़ बैकअप का डेटा और पढ़ने की सेटिंग रखें। इस फ़ोन के बाकी बुकमार्क, नोट, सूचियाँ, हाइलाइट, इतिहास, PDF में याद रखे गए पेज, अभ्यास के कार्ड और प्रगति हमेशा के लिए मिट जाएँगे।</string>
+    <string name="portable_replace_button">बैकअप का डेटा रखें</string>
+    <string name="portable_confirm">इस फ़ोन का निजी डेटा बदलें?</string>
+    <string name="portable_picker_error">फ़ाइल चुनने की सुविधा नहीं खुली या चुनी हुई फ़ाइल नहीं मिली। डिवाइस पर कोई दूसरा फ़ोल्डर आज़माएँ।</string>
+    <string name="portable_saving">बैकअप सेव हो रहा है…</string>
+    <string name="portable_reading">बैकअप की जाँच हो रही है…</string>
+    <string name="portable_restoring">निजी डेटा वापस लाया जा रहा है…</string>
+    <string name="portable_saved">बैकअप सेव हो गया।</string>
+    <string name="portable_restored">निजी डेटा वापस आ गया।</string>
+    <string name="portable_changed">आपका डेटा या लाइब्रेरी की जगह बदल गई है। स्थानांतरण पूरा होने के बाद फिर कोशिश करें।</string>
+    <string name="portable_save_error">बैकअप सेव नहीं हुआ। खाली जगह जाँचें और डिवाइस पर कोई दूसरा फ़ोल्डर आज़माएँ।</string>
+    <string name="portable_invalid">यह बैकअप पढ़ नहीं पाए। Ark का पूरा और मान्य बैकअप चुनें जिसका आकार 8 MiB तक हो। कोई बदलाव नहीं हुआ।</string>
+    <string name="portable_restore_error">बैकअप से डेटा वापस नहीं आ सका। आपका पिछला डेटा सुरक्षित है। खाली जगह जाँचकर फिर कोशिश करें।</string>
+    <string name="portable_rollback_error">बैकअप से डेटा वापस नहीं आ सका और Ark आपका पूरा पिछला डेटा भी दोबारा सेव नहीं कर पाया। बैकअप संभालकर रखें, खाली जगह जाँचें और सेव किए हुए आइटम देखें।</string>
+</resources>

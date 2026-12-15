@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_article">लेख पढ़कर सुनाएँ</string>
+    <string name="voice_page">पेज पढ़कर सुनाएँ</string>
+    <string name="voice_loading">आवाज़ तैयार हो रही है…</string>
+    <string name="voice_playing">पढ़ा जा रहा है · %1$s</string>
+    <string name="voice_paused">रुका हुआ · %1$s</string>
+    <string name="voice_pause">कुछ देर के लिए रोकें</string>
+    <string name="voice_resume">फिर से सुनें</string>
+    <string name="voice_stop">पढ़ना बंद करें</string>
+    <string name="voice_rate">%1$s×</string>
+    <string name="voice_speed">पढ़ने की रफ़्तार</string>
+    <string name="voice_speed_label">पढ़ने की रफ़्तार: %1$s। रफ़्तार बदलें</string>
+    <string name="voice_english">अंग्रेज़ी</string>
+    <string name="voice_hindi">हिन्दी</string>
+    <string name="voice_language">Ark अंग्रेज़ी और हिन्दी में पढ़कर सुना सकता है। इस पेज पर इन दोनों में से कोई भी भाषा पहचान में नहीं आई।</string>
+    <string name="voice_engine_missing">टेक्स्ट पढ़कर सुनाने वाला कोई इंजन उपलब्ध नहीं है। Android की टेक्स्ट-टू-स्पीच सेटिंग में ऑफ़लाइन आवाज़ वाला इंजन चुनें और फिर कोशिश करें।</string>
+    <string name="voice_missing">%1$s के लिए कोई ऑफ़लाइन आवाज़ उपलब्ध नहीं है। Android की टेक्स्ट-टू-स्पीच सेटिंग में %1$s की आवाज़ का डेटा इंस्टॉल करें और फिर कोशिश करें। Ark सिर्फ़ ऑफ़लाइन आवाज़ों का इस्तेमाल करता है।</string>
+    <string name="voice_focus">अभी ऑडियो इस्तेमाल हो रहा है। कॉल या दूसरा ऑडियो खत्म होने पर फिर कोशिश करें।</string>
+    <string name="voice_error">पढ़ना रुक गया। Android की टेक्स्ट-टू-स्पीच सेटिंग में ऑफ़लाइन आवाज़ जाँचें और फिर कोशिश करें।</string>
+    <string name="voice_no_text">यहाँ पढ़ने लायक लेख नहीं है। कोई लेख खोलकर फिर कोशिश करें।</string>
+    <string name="voice_too_long">यह लेख पढ़कर सुनाने के लिए बहुत बड़ा है। कोई छोटा लेख आज़माएँ।</string>
+</resources>

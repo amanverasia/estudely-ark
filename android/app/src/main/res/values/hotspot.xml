@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ark_scan_title">Scan sharing QR code</string>
+    <string name="ark_scan_rationale">Ark needs the camera to read the QR code on the sharing phone. It reads the code on this device and never saves or sends photos. You can also enter the address and code by hand.</string>
+    <string name="ark_scan_continue">Continue</string>
+    <string name="ark_scan_denied">Camera access is off. Allow it in Android settings to scan, or go back and enter the address and code by hand.</string>
+    <string name="ark_scan_aim">Point the camera at the sharing phone. Keep the entire Ark QR code in view.</string>
+    <string name="ark_scan_wrong">Look for the Ark sharing QR code on the other phone. The Wi-Fi code only connects to the hotspot.</string>
+    <string name="ark_scan_unavailable">The camera is unavailable. Close other camera apps and try again, or enter the address and code by hand.</string>
+
+    <string name="ark_hotspot_nearby">Allow Nearby devices for Ark in Android settings to use a local hotspot.</string>
+    <string name="ark_hotspot_location">This Android version needs Location turned on and precise location permission for Ark to use a local hotspot.</string>
+    <string name="ark_hotspot_unavailable">Could not start a local hotspot. Try again or connect both phones to the same Wi-Fi.</string>
+    <string name="ark_hotspot_stopped">The local hotspot stopped. Start sharing again to reconnect.</string>
+    <string name="ark_hotspot_busy">Turn off the existing hotspot first, or connect both phones to the same Wi-Fi.</string>
+    <string name="ark_hotspot_disallowed">This phone does not allow a local hotspot. Connect both phones to the same Wi-Fi instead.</string>
+    <string name="ark_hotspot_no_channel">No Wi-Fi channel is available for a hotspot. Try again or use the same Wi-Fi on both phones.</string>
+    <string name="ark_hotspot_unsupported">This hotspot does not offer a compatible WPA2 password. Connect both phones to the same Wi-Fi instead.</string>
+
+    <string name="ark_join_enable_wifi">Turn on Wi-Fi, then scan the sharing code again.</string>
+    <string name="ark_join_unavailable">Could not reach the sharing phone. Check that sharing is still on, or join its Wi-Fi manually and enter the address and code.</string>
+    <string name="ark_join_saved">A network with this name is already saved. Connect to the hotspot in Wi-Fi settings, then enter the address and code in Ark.</string>
+</resources>

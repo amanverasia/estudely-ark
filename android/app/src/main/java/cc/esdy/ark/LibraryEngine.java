@@ -177,12 +177,27 @@ public final class LibraryEngine {
 
     public Set<String> selected() { return new HashSet<>(prefs.getStringSet("selected", new HashSet<>())); }
     public Set<String> verified() { return new HashSet<>(prefs.getStringSet("verified", new HashSet<>())); }
+    boolean isBookVerified(String path) { return catalog.coversBook(verified(), path); }
+
+    /** A history row, search result or restored Activity can outlive a recheck or an SD-card move. */
+    File readableBook(String path) {
+        if (!isBookVerified(path) || !storageAvailable()) return null;
+        return SubjectFiles.readable(packDir(), path, fileIndex.get(path));
+    }
+
+    /** Write the three related sets in one preference edit; older folder-only selections need no migration. */
+    private SharedPreferences.Editor choices(Set<String> ids, Set<String> ready, Set<String> paused) {
+        LibrarySelection.foldBooks(catalog, ids, ready);
+        SharedPreferences.Editor edit = prefs.edit();
+        for (String old : selected()) {
+            if (!ids.contains(old)) edit.remove("progress:" + old).remove("failed:" + old);
+        }
+        return edit.putStringSet("selected", ids).putStringSet("verified", ready)
+                .putStringSet("pausedModules", LibrarySelection.prunePaused(paused, ids, ready));
+    }
 
     public synchronized void setSelected(Set<String> ids) {
-        Set<String> v = verified();
-        v.retainAll(ids);
-        prefs.edit().putStringSet("selected", new HashSet<>(ids)).putStringSet("verified", v)
-                .putStringSet("pausedModules", LibrarySelection.prunePaused(pausedModules(), ids, v)).apply();
+        choices(new HashSet<>(ids), verified(), pausedModules()).apply();
         reprioritize();
     }
 
@@ -237,10 +252,14 @@ public final class LibraryEngine {
     public synchronized void addSelected(Set<String> additions) {
         Set<String> valid = new HashSet<>();
         for (String id : additions) if (catalog.find(id) != null) valid.add(id);
-        setSelected(LibrarySelection.add(selected(), verified(), valid));
-        SharedPreferences.Editor edit = prefs.edit();
+        Set<String> selected = selected(), ready = verified(), paused = pausedModules();
+        // Starting new work after Pause all must not restart the old queue.
+        if (pausedByUser()) paused.addAll(selected);
+        paused.removeAll(valid);
+        SharedPreferences.Editor edit = choices(LibrarySelection.add(selected, ready, valid), ready, paused);
         for (String id : valid) edit.putBoolean("failed:" + id, false);
         edit.apply();
+        reprioritize();
     }
 
     /** Every non-pad file of the bundled torrent: pack-relative path to exact size. */
@@ -266,20 +285,30 @@ public final class LibraryEngine {
      * files are on disk before this runs: a crash after it must not make the next session re-download them.
      */
     public synchronized void markImported(Set<String> ids) {
+        try {
+            commitEdition(ids);
+        } catch (IOException e) {
+            android.util.Log.w("EstudelyArk", "could not save imported subjects", e);
+        }
+    }
+
+    /** Publish a whole staged selection in one edit. The edition journal needs to see disk failures. */
+    synchronized void commitEdition(Set<String> ids) throws IOException {
         Set<String> selected = selected();
         Set<String> verified = verified();
-        SharedPreferences.Editor edit = prefs.edit();
         for (String id : ids) {
             ModuleCatalog.Module m = catalog.find(id);
             if (m == null) continue;
             selected.add(id);
             verified.add(id);
-            edit.remove("failed:" + id);
-            edit.putLong("progress:" + id, m.bytes);
         }
-        edit.putStringSet("pausedModules", LibrarySelection.prunePaused(pausedModules(), selected, verified));
-        if (!edit.putStringSet("selected", selected).putStringSet("verified", verified).commit())
-            android.util.Log.w("EstudelyArk", "could not save imported subjects");
+        SharedPreferences.Editor edit = choices(selected, verified, pausedModules());
+        for (String id : ids) {
+            if (!verified.contains(id)) continue;
+            edit.remove("failed:" + id);
+            edit.putLong("progress:" + id, catalog.find(id).bytes);
+        }
+        if (!edit.commit()) throw new IOException("Could not commit the saved library");
     }
 
     void cancelTransfers() {
@@ -329,8 +358,7 @@ public final class LibraryEngine {
     private synchronized void markVerified(String id, boolean ok) {
         Set<String> v = verified();
         if (ok) v.add(id); else v.remove(id);
-        prefs.edit().putStringSet("verified", v)
-                .putStringSet("pausedModules", LibrarySelection.prunePaused(pausedModules(), selected(), v)).apply();
+        choices(selected(), v, pausedModules()).apply();
     }
 
     /** Relative path inside the pack folder, or null for pad files. */
@@ -341,8 +369,8 @@ public final class LibraryEngine {
     static boolean wanted(ModuleCatalog catalog, String rel, Set<String> ids) {
         if (rel == null || ids.isEmpty()) return false;
         for (String a : ModuleCatalog.ALWAYS) if (rel.equals(a)) return true;
-        ModuleCatalog.Module module = catalog.find(ModuleCatalog.folderOf(rel));
-        return module != null && ids.contains(module.id);
+        String folder = ModuleCatalog.folderOf(rel);
+        return (folder != null && ids.contains(folder) && catalog.find(folder) != null) || catalog.coversBook(ids, rel);
     }
 
     boolean wanted(String rel, Set<String> ids) { return wanted(catalog, rel, ids); }
@@ -610,13 +638,15 @@ public final class LibraryEngine {
     static long[] sumModuleProgress(List<ModuleCatalog.Module> mods, List<String> relPaths, long[] fileSizes, long[] fileProgress) {
         long[] out = new long[mods.size()];
         Map<String, Integer> positions = new java.util.HashMap<>();
-        for (int k = 0; k < mods.size(); k++) positions.put(mods.get(k).folder, k);
+        for (int k = 0; k < mods.size(); k++) positions.put(mods.get(k).id, k);
         int n = Math.min(relPaths.size(), Math.min(fileSizes.length, fileProgress.length));
         for (int i = 0; i < n; i++) {
             String r = relPaths.get(i);
             if (r == null) continue;
-            Integer k = positions.get(ModuleCatalog.folderOf(r));
-            if (k != null) out[k] += Math.max(0, Math.min(fileSizes[i], fileProgress[i]));
+            long done = Math.max(0, Math.min(fileSizes[i], fileProgress[i]));
+            Integer subject = positions.get(ModuleCatalog.folderOf(r)), book = positions.get(r);
+            if (subject != null) out[subject] += done;
+            if (book != null) out[book] = done;
         }
         return out;
     }
@@ -667,30 +697,30 @@ public final class LibraryEngine {
         return out;
     }
 
-    private synchronized void persistProgress(long[] done) {
-        SharedPreferences.Editor edit = prefs.edit();
-        for (int k = 0; k < done.length; k++) edit.putLong("progress:" + catalog.modules.get(k).id, done[k]);
-        edit.apply();
-    }
-
     private synchronized void rememberProgress() {
-        if (handle == null) return;
-        persistProgress(moduleDone(catalog.modules));
+        if (handle == null && !webActive) return;
+        List<ModuleCatalog.Module> modules = catalog.selection(selected());
+        long[] done = moduleDone(modules);
+        SharedPreferences.Editor edit = prefs.edit();
+        for (int k = 0; k < done.length; k++) edit.putLong("progress:" + modules.get(k).id, done[k]);
+        edit.apply();
     }
 
     /** Drops the "verified" mark of selected modules that libtorrent finds incomplete on disk (files deleted or damaged). */
     public synchronized void unverifyIncomplete() {
-        long[] done = moduleDone(catalog.modules);
         Set<String> v = verified();
+        List<ModuleCatalog.Module> modules = catalog.selection(v);
+        long[] done = moduleDone(modules, v);
         for (int k = 0; k < done.length; k++) {
-            ModuleCatalog.Module m = catalog.modules.get(k);
-            if (v.contains(m.id) && done[k] < m.bytes) { markVerified(m.id, false); log(m.id + " is incomplete on disk; it will be downloaded and checked again"); }
+            ModuleCatalog.Module m = modules.get(k);
+            if (done[k] < m.bytes) { markVerified(m.id, false); log(m.id + " is incomplete on disk; it will be downloaded and checked again"); }
         }
     }
 
     /** One view of the choices and native status, shared across all subjects in a refresh. */
     final class Subjects {
         final Set<String> selected = selected(), verified = verified(), paused = pausedModules();
+        final List<ModuleCatalog.Module> modules = catalog.selection(selected);
         final String checking = checkingModule;
         final boolean checkingTorrent, downloading;
 
@@ -713,7 +743,7 @@ public final class LibraryEngine {
         }
 
         long[] progress() {
-            synchronized (LibraryEngine.this) { return moduleDone(catalog.modules, verified); }
+            synchronized (LibraryEngine.this) { return moduleDone(modules, verified); }
         }
     }
 
@@ -932,13 +962,13 @@ public final class LibraryEngine {
                 if (out.exists() && !out.delete()) throw new IOException("cannot replace " + out);
                 if (!part.renameTo(out)) throw new IOException("cannot move " + part);
                 live.set(i, size);
-                persistProgress(moduleDone(catalog.modules));
+                rememberProgress();
                 reportWebProgress(listener);
-                log(String.format("Web seed: fetched %s (%.1f MB)", rel(i), size / 1e6));
+                log(String.format(java.util.Locale.ROOT, "Web seed: fetched %s (%.1f MB)", rel(i), size / 1e6));
                 fetched++;
             }
         } finally {
-            persistProgress(moduleDone(catalog.modules));
+            rememberProgress();
             synchronized (this) {
                 webActive = false;
                 webLiveProgress = null;
@@ -998,33 +1028,46 @@ public final class LibraryEngine {
 
     /** Checks the saved subjects against the signed file list. Returns {good, failed}, or null if cancelled. */
     int[] recheckLibrary(LibraryRecheck.Job job) {
-        BooleanSupplier cancelled = () -> job.isCancelled() || Thread.currentThread().isInterrupted();
         Set<String> saved = verified();
+        int[] result = verifyBatch(saved, true, () -> job.isCancelled() || Thread.currentThread().isInterrupted(), m -> {});
+        if (result != null && result[0] > 0 && result[0] == saved.size() && result[1] == 0 && !job.isCancelled())
+            prefs.edit().putLong("lastFullCheck", System.currentTimeMillis()).apply();
+        return result;
+    }
+
+    void verifyDownloads(BooleanSupplier stopping, Consumer<ModuleCatalog.Module> checking) {
+        verifyBatch(waiting(), false, () -> cancel || stopping.getAsBoolean(), checking);
+    }
+
+    /** Verify the signature once per batch, even when a reader picks hundreds of chapter PDFs. */
+    private int[] verifyBatch(Set<String> ids, boolean rechecking, BooleanSupplier cancelled,
+                              Consumer<ModuleCatalog.Module> checking) {
         if (cancelled.getAsBoolean()) return null;
-        if (saved.isEmpty()) return new int[2];
+        if (ids.isEmpty()) return new int[2];
+        List<ModuleCatalog.Module> batch = catalog.selection(ids);
         PackImport.Manifest manifest;
         try {
             manifest = checkedManifest();
         } catch (Exception e) {
             int failed = 0;
-            for (ModuleCatalog.Module m : catalog.modules) {
+            for (ModuleCatalog.Module m : batch) {
                 if (cancelled.getAsBoolean()) return null;
-                if (saved.contains(m.id) && verificationFailed(m, e, cancelled, true)) failed++;
+                if (!rechecking && !waiting().contains(m.id)) continue;
+                if (verificationFailed(m, e, cancelled, rechecking)) failed++;
             }
             return new int[]{0, failed};
         }
         int good = 0, failed = 0;
-        for (ModuleCatalog.Module m : catalog.modules) {
+        for (ModuleCatalog.Module m : batch) {
             if (cancelled.getAsBoolean()) return null;
-            if (!saved.contains(m.id)) continue;
-            if (verify(m, cancelled, manifest)) good++; else failed++;
+            if (!rechecking) {
+                if (!allWantedDone()) break; // the user may have added another download
+                if (!waiting().contains(m.id)) continue;
+            }
+            checking.accept(m);
+            if (verify(m, cancelled, manifest, rechecking)) good++; else failed++;
         }
         return cancelled.getAsBoolean() ? null : new int[]{good, failed};
-    }
-
-    /** Checks one module: manifest signature (built-in key), then size and SHA-256 of each of its files. */
-    public boolean verify(ModuleCatalog.Module m) {
-        return verify(m, () -> cancel, null);
     }
 
     private PackImport.Manifest checkedManifest() throws Exception {
@@ -1046,19 +1089,18 @@ public final class LibraryEngine {
         return true;
     }
 
-    private boolean verify(ModuleCatalog.Module m, BooleanSupplier cancelled, PackImport.Manifest batch) {
-        boolean rechecking = batch != null;
+    private boolean verify(ModuleCatalog.Module m, BooleanSupplier cancelled, PackImport.Manifest manifest, boolean rechecking) {
         checkingModule = m.id;
         try {
             if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
             File dir = packDir();
-            PackImport.Manifest manifest = rechecking ? batch : checkedManifest();
             int ok = 0, bad = 0;
             for (PackImport.Entry entry : manifest.filesFor(m)) {
                 if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
-                File f = new File(dir, entry.path);
-                if (!f.isFile() || f.length() != entry.bytes || !sha256(f, cancelled).equals(entry.sha256)) {
+                File f = SubjectFiles.readable(dir, entry.path, entry.bytes);
+                if (f == null || !sha256(f, cancelled).equals(entry.sha256)) {
                     bad++;
+                    if (!m.isBook() && verified().contains(entry.path)) markVerified(entry.path, false);
                     log("Verify: bad or missing " + entry.path);
                 }
                 else ok++;
@@ -1146,7 +1188,7 @@ public final class LibraryEngine {
         if (!prefs.edit().remove("progress:" + m.id).remove("failed:" + m.id)
                 .remove("resumeFor").putBoolean("recheckDisk", true).commit())
             throw new IOException("Could not reset saved download state before removal");
-        SubjectFiles.remove(packDir(), torrentRelPaths, m);
+        SubjectFiles.remove(packDir(), torrentRelPaths, m, ids);
         log("Removed " + m.id + " from this phone");
     }
 }

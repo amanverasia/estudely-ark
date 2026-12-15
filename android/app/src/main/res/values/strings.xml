@@ -3,7 +3,7 @@
     <string name="app_name">Estudely Ark</string>
     <string name="downloads">Downloads</string>
     <string name="download_progress">Download progress for %1$s</string>
-    <string name="import_progress">Subject import progress</string>
+    <string name="import_progress">Import progress</string>
     <string name="move_progress">Library move progress</string>
     <string name="move_to">Move library to %1$s</string>
     <string name="pause">Pause</string>
@@ -33,12 +33,12 @@
     <string name="clear_confirm">Only saved reading positions will be cleared. Your downloaded files stay on this phone.</string>
     <string name="clear">Clear</string>
     <string name="cleared">Reading positions cleared.</string>
-    <string name="remove_several">Remove several subjects</string>
-    <string name="remove_confirm">Remove these subjects from this phone?</string>
+    <string name="remove_several">Remove several items</string>
+    <string name="remove_confirm">Remove these items from this phone?</string>
     <string name="remove_some_failed">Removed %1$d of %2$s. Check storage and try again.</string>
     <plurals name="remove_summary">
-        <item quantity="one">Removed %1$d subject.</item>
-        <item quantity="other">Removed %1$d subjects.</item>
+        <item quantity="one">Removed %1$d item.</item>
+        <item quantity="other">Removed %1$d items.</item>
     </plurals>
     <string name="remove">Remove</string>
     <string name="keep">Keep</string>
@@ -59,7 +59,6 @@
 
     <string name="back">Back</string>
     <string name="to_library">Back to library</string>
-    <string name="to_subject">Back to subject</string>
     <string name="previous_page">Previous page</string>
     <string name="next_page">Next page</string>
     <string name="zoom_in">Zoom in</string>
@@ -70,15 +69,28 @@
     <string name="opening">Opening your library…</string>
     <string name="bookshelf">Your bookshelf.</string>
     <string name="welcome">A little room for knowledge.</string>
-    <string name="welcome_detail">Choose a subject, download it once, and keep reading without internet.</string>
+    <string name="welcome_detail">Choose a book or a whole subject. Download it once and keep reading without internet.</string>
+    <string name="individual_section">Saved books</string>
+    <string name="all_saved_books">See all</string>
+    <string name="complete_subject">%1$s more for the full subject</string>
+    <string name="upgrade_subject">Download the full subject?</string>
+    <string name="upgrade_subject_detail">This combines individual downloads in the chosen subjects, including paused books. Already saved books stay available while the rest downloads.</string>
+    <plurals name="individual_books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <plurals name="download_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="first_subject">Choose your first subject</string>
     <string name="import_drive">Import from USB or SD card</string>
     <string name="ready_section">Ready when you are</string>
     <string name="all_subjects">All subjects</string>
     <string name="browse_subjects">Browse all subjects</string>
     <string name="next_subject">Find your next subject</string>
-    <string name="offline_note">Saved subjects work without internet.</string>
-    <string name="search_saved">Search every saved subject</string>
+    <string name="offline_note">Your saved library works without internet.</string>
+    <string name="search_saved">Search saved archives</string>
     <string name="continue_reading">Continue reading</string>
     <string name="view_downloads">View downloads</string>
     <string name="explore">More to explore.</string>
@@ -124,7 +136,7 @@
     <string name="space_error">Not enough space</string>
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
-    <string name="add_error">Could not add these subjects to downloads. Please try again.</string>
+    <string name="add_error">Could not add these downloads. Please try again.</string>
     <string name="move_finishing">Finishing interrupted move</string>
     <string name="move_running">Moving the library</string>
     <string name="move_attention">Library move needs attention</string>
@@ -144,12 +156,12 @@
     <string name="not_downloaded">Not downloaded yet</string>
     <string name="backup_error">The backup copy is unavailable. Still looking for other copies of the library.</string>
     <string name="download_stopped">Download stopped. Tap Resume to try again.</string>
-    <string name="verify_failed">A subject could not be verified. Download it again to try another check.</string>
+    <string name="verify_failed">A download could not be verified. Download it again to try another check.</string>
     <string name="subject_busy">This subject is still downloading or being checked.</string>
     <string name="move_recovering">Finishing interrupted move…</string>
     <string name="move_in_progress">Moving your library…</string>
     <string name="move_pending">Keep your storage connected. Reading, downloads and sharing resume when the move finishes.</string>
-    <string name="move_missing">Reinsert the card to read or download. Your saved subjects have not been deleted or replaced.</string>
+    <string name="move_missing">Reinsert the card to read or download. Your saved books and subjects have not been deleted or replaced.</string>
     <string name="importing">Importing from your drive</string>
     <string name="cancel_import">Cancel import</string>
     <string name="settings_intro">Downloads and sharing stay under your control.</string>
@@ -167,7 +179,7 @@
     <string name="storage_location">Storage location</string>
     <string name="view_move">View library move</string>
     <string name="choose_storage">Choose storage or move the library</string>
-    <string name="recheck_detail">Check every saved subject again against the library\'s signed file list, for example after copying the phone or if something looks wrong.</string>
+    <string name="recheck_detail">Check all saved books and subjects against the library\'s signed file list, for example after copying the phone or if something looks wrong.</string>
     <string name="recheck">Check my library again</string>
     <string name="check_running">The library check is still running.</string>
     <string name="import_wait">Wait for the import to finish.</string>
@@ -175,21 +187,21 @@
     <string name="from_drive">Import from a drive</string>
     <string name="drive_detail">Copy subjects from a signed Estudely Ark pack on a USB drive or SD card. The drive is only read, never changed.</string>
     <string name="share_phone">Share with another phone</string>
-    <string name="share_phone_detail">Copy saved subjects to another phone on the same Wi-Fi, or let a laptop on it download them. Nothing leaves your network.</string>
+    <string name="share_phone_detail">Offer selected books on Wi-Fi or a local hotspot. Nearby readers can copy them with Ark or read them in a browser.</string>
     <string name="sharing_live">Sharing is on · view or stop</string>
     <string name="copy_phone">Copy from another phone</string>
     <string name="about">About Estudely Ark</string>
-    <string name="privacy_note">No account, ads or analytics. Your library stays on this phone. BitTorrent peers can see your IP address while downloading or sharing.</string>
+    <string name="privacy_note">No account, ads or analytics. Personal reading data stays here unless you export a backup. Nearby readers never receive it with books. BitTorrent peers can see your IP address while downloading or sharing.</string>
     <string name="diagnostics">Diagnostics</string>
     <string name="latest_message">Latest download message</string>
     <string name="operation_wait">Wait for the current library operation to finish.</string>
     <string name="check_started">Checking your library. This can take a few minutes.</string>
     <string name="check_error">Could not finish checking the library.</string>
     <string name="check_ok">Everything checks out</string>
-    <string name="repair_needed">Some subjects need repair</string>
+    <string name="repair_needed">Some downloads need repair</string>
     <string name="storage_error">Could not check the library storage. Please try again.</string>
-    <string name="remove_empty">No downloaded subjects to remove yet.</string>
-    <string name="remove_hint">Pause downloads and sharing before removing a subject. Removed subjects can be downloaded again later.</string>
+    <string name="remove_empty">No downloads to remove yet.</string>
+    <string name="remove_hint">Pause downloads and sharing before removing an item. Cancelling a full subject download keeps books you saved separately until the subject is complete.</string>
     <string name="storage">Library storage</string>
     <string name="finishing_detail">Finishing the interrupted move. Keep the current storage connected.</string>
     <string name="location_error">Could not check the storage locations. Please try again.</string>
@@ -208,8 +220,8 @@
     <string name="cancelling">Cancelling safely…</string>
     <string name="preparing">Preparing</string>
     <string name="move_not_started">The move did not start. Please try again.</string>
-    <string name="remove_error">Could not remove these subjects. Pause downloads and sharing, then try again.</string>
-    <string name="stop_before_import">Stop sharing before importing subjects.</string>
+    <string name="remove_error">Could not remove these items. Pause downloads and sharing, then try again.</string>
+    <string name="stop_before_import">Stop sharing before importing.</string>
     <string name="already_importing">An import is already running.</string>
     <string name="cloud_folder">This folder is on a cloud provider, so files will be read over the network.</string>
     <string name="finding_pack">Looking for an Ark pack…</string>
@@ -223,19 +235,19 @@
     <string name="status_present">on this phone, not checked yet</string>
     <string name="status_saved">already saved</string>
     <string name="status_missing">missing on this drive</string>
-    <string name="other_phone">the other phone</string>
     <string name="this_drive">this drive</string>
     <string name="nothing_import">Nothing to import</string>
     <string name="select_new">Select all new</string>
     <string name="import_action">Import</string>
     <string name="select_subject">Choose at least one subject.</string>
     <string name="wait_others">Wait for other library operations to finish.</string>
-    <string name="save_first">Save a subject first.</string>
-    <string name="sharing_note">Only saved subjects are shared, and only while this runs.</string>
+    <string name="save_first">Save a book or a subject first. This split installation cannot be offered as a single APK.</string>
+    <string name="sharing_note">Choose a whole subject or individual books. Anyone on this network with the code or browser link can read and copy them. Your notes stay private.</string>
+    <string name="share_apk_only">Leave all unchecked to offer just the app.</string>
     <string name="start_sharing">Start sharing</string>
     <string name="sharing_library">Sharing your library</string>
     <string name="stop_sharing">Stop sharing</string>
-    <string name="sharing_stopped">Sharing stopped. Check that Wi-Fi is on and a subject is saved.</string>
+    <string name="sharing_stopped">Sharing stopped. Start a new session to share again.</string>
     <string name="sharing_starting">Starting sharing…</string>
     <string name="no_wifi">No Wi-Fi found. Connect both phones to the same Wi-Fi, or turn on this phone\'s hotspot and join it from the other phone.</string>
     <string name="stop_phone">Stop sharing on this phone first.</string>
@@ -257,11 +269,11 @@
     <string name="import_done">Import finished</string>
     <string name="search_library">Search library</string>
     <string name="search">Search</string>
-    <string name="search_loading">Looking for saved subjects…</string>
-    <string name="search_empty">No saved subjects to search yet. Download a subject first.</string>
-    <string name="search_prompt">Type a word to search every saved subject.</string>
-    <string name="search_error">Could not search saved subjects. Try again.</string>
-    <string name="search_stopped">Search stopped. Submit again to search every saved subject.</string>
+    <string name="search_loading">Looking for saved archives…</string>
+    <string name="search_empty">Download an archive to search its articles. You can search for book titles in the catalogue.</string>
+    <string name="search_prompt">Type a word to search saved archives.</string>
+    <string name="search_error">Could not search saved archives. Try again.</string>
+    <string name="search_stopped">Search stopped. Submit again to search saved archives.</string>
     <string name="check_first">Download and check this subject before reading</string>
     <string name="return_subjects">Return to Subjects to download these files. Your library checks every file before it opens.</string>
     <string name="finding_books">Finding your books…</string>
@@ -306,8 +318,8 @@
     <string name="move_limit">Android\'s background time limit stopped the move. Open Estudely Ark to finish or undo it safely.</string>
     <string name="imports">Imports</string>
     <string name="prepare_import">Preparing import</string>
-    <string name="storage_first">Make the library storage available before importing subjects.</string>
-    <string name="pause_torrent">Pause downloads and wait for torrent sharing to stop before importing subjects.</string>
+    <string name="storage_first">Connect your library storage before importing.</string>
+    <string name="pause_torrent">Pause downloads and wait for torrent sharing to stop before importing.</string>
     <string name="preparing_import">Preparing import…</string>
     <string name="import_cancelled">Import cancelled</string>
     <string name="stop">Stop</string>
@@ -369,16 +381,16 @@
         <item quantity="other">%1$d results</item>
     </plurals>
     <plurals name="checked_subjects">
-        <item quantity="one">%1$d subject checked against the signed file list. All good.</item>
-        <item quantity="other">%1$d subjects checked against the signed file list. All good.</item>
+        <item quantity="one">%1$d item checked against the signed file list. All good.</item>
+        <item quantity="other">%1$d items checked against the signed file list. All good.</item>
     </plurals>
     <plurals name="damaged_subjects">
-        <item quantity="one">%1$d subject had damaged or missing files. Open Downloads and tap Resume to repair it; only the damaged parts are downloaded again.</item>
-        <item quantity="other">%1$d subjects had damaged or missing files. Open Downloads and tap Resume to repair them; only the damaged parts are downloaded again.</item>
+        <item quantity="one">%1$d item had damaged or missing files. Open Downloads and tap Resume to repair it; only the damaged parts are downloaded again.</item>
+        <item quantity="other">%1$d items had damaged or missing files. Open Downloads and tap Resume to repair them; only the damaged parts are downloaded again.</item>
     </plurals>
     <plurals name="imported">
-        <item quantity="one">%1$d subject imported</item>
-        <item quantity="other">%1$d subjects imported</item>
+        <item quantity="one">%1$d item imported</item>
+        <item quantity="other">%1$d items imported</item>
     </plurals>
     <plurals name="days_left">
         <item quantity="one">%1$d day</item>
@@ -409,7 +421,7 @@
     <string name="archive_source">From the Internet Archive · %1$s</string>
     <string name="minutes_left">%1$d min</string>
     <string name="hours_left">%1$d h %2$d min</string>
-    <string name="download_space">These subjects need %1$s more, but this phone has %2$s available. Choose fewer subjects or remove a saved one.</string>
+    <string name="download_space">These downloads need %1$s more, but this phone has %2$s available. Choose fewer items or remove a saved one.</string>
     <string name="downloaded_size">%1$s downloaded</string>
     <string name="subject_open">%1$s, open subject</string>
     <string name="percent_downloaded">%1$d percent downloaded</string>
@@ -417,6 +429,9 @@
     <string name="sheet_close">Close %1$s</string>
     <string name="size_verified">%1$s · checked</string>
     <string name="size_partial">%1$s · partial download</string>
+    <string name="size_upgrade">%1$s · includes books you already saved</string>
+    <string name="cancel_upgrade">Cancel the full %1$s download and keep saved books</string>
+    <string name="cancel_download">Cancel download</string>
     <string name="remove_subject">Remove %1$s from this phone</string>
     <string name="in_use">in use</string>
     <string name="move_question">Move library to %1$s?</string>
@@ -426,10 +441,7 @@
     <string name="copy_size">%1$s to copy</string>
     <string name="free_size">%1$s free</string>
     <string name="from_source">Import from %1$s</string>
-    <string name="import_space">These subjects need %1$s, but this phone has %2$s available. Choose fewer subjects or free some space.</string>
-    <string name="address">Address: %1$s (%2$s)</string>
-    <string name="address_alt">or %1$s (%2$s)</string>
-    <string name="pair_instructions">On the other phone choose Copy from another phone, then enter this code:\n\n%1$s\n\n%2$s\n\nAnyone on this Wi-Fi with the code can copy the shared subjects.</string>
+    <string name="import_space">This selection needs %1$s, but this phone has %2$s available. Choose fewer items or free some space.</string>
     <string name="code_from">Code from %1$s</string>
     <string name="wrong_code">Wrong code</string>
     <string name="pairing_stopped">Too many wrong codes. Sharing stopped.</string>
@@ -457,7 +469,7 @@
     <string name="vpn_wait">Waiting for an unmetered connection · check VPN settings</string>
     <string name="wifi_wait">Waiting for unmetered Wi-Fi</string>
     <string name="check_subject">Checking %1$s</string>
-    <string name="download_note">Downloading: %1$d%% of %2$.1f GB · %3$s · %4$s</string>
+    <string name="download_note">Downloading: %1$d%% of %2$s · %3$s · %4$s</string>
     <string name="internet_archive">Internet Archive</string>
     <string name="copy_subject">Copying %1$s…</string>
     <string name="copy_file">Copying %1$s (%2$d%%)</string>

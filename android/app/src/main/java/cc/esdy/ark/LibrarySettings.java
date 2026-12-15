@@ -28,8 +28,10 @@ import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Owns the settings and storage sheets, including recheck and move progress. */
 final class LibrarySettings {
@@ -77,6 +79,7 @@ final class LibrarySettings {
         TextView shared = style.text(activity.getString(R.string.shared_total, gb(engine.uploaded())), 12, style.muted, false);
         style.add(content, shared, 12);
         style.add(content, style.button(activity.getString(R.string.storage_manage), false, v -> showStorage()), 18);
+        style.add(content, style.button(activity.getString(R.string.library_backup), false, v -> activity.openBackup()), 10);
         style.add(content, style.button(activity.getString(R.string.advanced_settings), false, v -> showOptions()), 10);
         style.add(content, style.button(activity.getString(R.string.notification_settings), false, v ->
                 activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -113,10 +116,10 @@ final class LibrarySettings {
         TextView recheck = style.button(activity.getString(R.string.recheck), false, v -> recheckLibrary());
         boolean idle = !snapshot.running && !SeedJob.isActive() && !engine.isRunning()
                 && !PackServerService.isRunning() && !ImportService.isRunning() && !engine.isRechecking()
-                && !activity.storageBusy() && snapshot.storageAvailable && !snapshot.moving && !snapshot.ready.isEmpty();
+                && !activity.storageBusy() && snapshot.storageAvailable && !snapshot.moving && snapshot.hasSaved();
         recheck.setEnabled(idle); recheck.setAlpha(idle ? 1f : .45f);
         style.add(content, recheck, 10);
-        if (!idle && !snapshot.ready.isEmpty()) style.add(content, style.text(
+        if (!idle && snapshot.hasSaved()) style.add(content, style.text(
                 snapshot.moving ? activity.getString(R.string.move_wait)
                         : !snapshot.storageAvailable ? activity.getString(R.string.storage_needed, snapshot.storageName)
                         : engine.isRechecking() ? activity.getString(R.string.check_running)
@@ -130,6 +133,11 @@ final class LibrarySettings {
                 && !ImportService.isRunning() && !engine.isRechecking();
         importButton.setEnabled(canImport); importButton.setAlpha(canImport ? 1f : .45f);
         style.add(content, importButton, 10);
+        style.add(content, style.text(activity.getString(R.string.edition_summary), 12, style.muted, false), 14);
+        style.add(content, style.button(activity.getString(R.string.edition_title), false, v -> {
+            dismissSheet();
+            activity.startActivity(new Intent(activity, EditionActivity.class));
+        }), 10);
 
         style.add(content, style.heading(activity.getString(R.string.share_phone), 13), 22);
         style.add(content, style.text(activity.getString(R.string.share_phone_detail), 12, style.muted, false), 6);
@@ -241,7 +249,7 @@ final class LibrarySettings {
         return row;
     }
 
-    private void recheckLibrary() {
+    void recheckLibrary() {
         if (recheckJob != null || engine.isRechecking()) { activity.toast(activity.getString(R.string.check_running)); return; }
         if (engine.isMoving() || LibraryMoveService.isRunning()) { activity.toast(activity.getString(R.string.move_wait)); return; }
         if (!engine.storageAvailable()) { activity.toast(activity.getString(R.string.storage_needed, engine.storageName())); return; }
@@ -342,31 +350,54 @@ final class LibrarySettings {
 
     void showStorage() {
         if (!canChangeStorage()) {
-            showStorage(Collections.emptyMap());
+            showStorage(Collections.emptyMap(), 0);
             return;
         }
         activity.runStorageJob(() -> {
             Map<String, Long> leftovers = engine.leftoverSubjects();
-            return () -> showStorage(leftovers);
+            long partials = PackImport.partialBytes(engine.packDir());
+            return () -> showStorage(leftovers, partials);
         }, activity.getString(R.string.storage_error));
     }
 
-    private void showStorage(Map<String, Long> leftovers) {
+    private void showStorage(Map<String, Long> leftovers, long partials) {
         LinearLayout content = style.column(); content.setPadding(dp(20), dp(8), dp(20), dp(18));
         content.addView(style.text(activity.getString(R.string.available_size, gb(snapshot.free)) + " · " + snapshot.storageName, 14, style.muted, false));
         style.add(content, style.button(snapshot.moving ? activity.getString(R.string.view_move) : activity.getString(R.string.choose_storage), false, v -> showStorageLocation()), 12);
         List<ModuleCatalog.Module> present = new ArrayList<>();
         boolean idle = canChangeStorage();
-        for (ModuleCatalog.Module m : engine.catalog.modules) {
+        if (idle && partials > 0) {
+            style.add(content, style.text(activity.getString(R.string.nearby_partial, gb(partials)), 13, style.ink, false), 16);
+            style.add(content, style.button(activity.getString(R.string.nearby_discard), false, v ->
+                    activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.nearby_discard)
+                            .setMessage(R.string.nearby_discard_detail).setNegativeButton(R.string.cancel, null)
+                            .setPositiveButton(R.string.remove, (dialog, which) -> {
+                                dismissSheet();
+                                activity.runStorageJob(() -> {
+                                    synchronized (engine) {
+                                        if (!engine.importAllowed()) return () -> activity.toast(activity.getString(R.string.wait_others));
+                                        PackImport.clearPartials(engine.packDir());
+                                    }
+                                    return this::showStorage;
+                                }, activity.getString(R.string.storage_error));
+                            }).create())), 8);
+        }
+        Set<String> visible = new HashSet<>(snapshot.selected);
+        visible.addAll(leftovers.keySet());
+        for (ModuleCatalog.Module m : engine.catalog.selection(visible)) {
+            // Removing the pending subject cancels the upgrade and retains the existing saved books.
+            if (m.isBook() && snapshot.selected.contains(m.folder)) continue;
+            boolean upgrade = snapshot.upgrading(m);
             long bytes = leftovers.getOrDefault(m.id, snapshot.bytes(m));
-            if (!leftovers.containsKey(m.id) && bytes == 0 && !snapshot.selected.contains(m.id)) continue;
             present.add(m);
-            int sizeLabel = snapshot.states.get(m.id) == LibraryEngine.State.READY ? R.string.size_verified : R.string.size_partial;
+            int sizeLabel = upgrade ? R.string.size_upgrade
+                    : snapshot.states.get(m.id) == LibraryEngine.State.READY ? R.string.size_verified : R.string.size_partial;
             LinearLayout row = style.simpleRow(style.iconName(m), style.shortTitle(m), activity.getString(sizeLabel, gb(bytes)));
             row.setPadding(0, dp(14), 0, dp(14));
-            TextView remove = style.text(activity.getString(R.string.remove), 12, style.blue, true); remove.setPaddingRelative(dp(8), dp(14), 0, dp(14));
+            TextView remove = style.text(activity.getString(upgrade ? R.string.cancel : R.string.remove), 12, style.blue, true);
+            remove.setPaddingRelative(dp(8), dp(14), 0, dp(14));
             remove.setEnabled(idle); remove.setAlpha(idle ? 1f : .4f);
-            remove.setContentDescription(activity.getString(R.string.remove_subject, m.title(activity)));
+            remove.setContentDescription(activity.getString(upgrade ? R.string.cancel_upgrade : R.string.remove_subject, m.title(activity)));
             style.clickable(remove, style.card, 10, v -> confirmRemove(m));
             row.addView(remove); content.addView(row); content.addView(style.divider());
         }
@@ -496,7 +527,7 @@ final class LibrarySettings {
 
     private void chooseRemovals(List<ModuleCatalog.Module> present) {
         String[] titles = new String[present.size()];
-        for (int i = 0; i < titles.length; i++) titles[i] = present.get(i).title(activity);
+        for (int i = 0; i < titles.length; i++) titles[i] = removalTitle(present.get(i));
         List<ModuleCatalog.Module> chosen = new ArrayList<>();
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(R.string.remove_several)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -510,12 +541,20 @@ final class LibrarySettings {
 
     private void confirmRemove(ModuleCatalog.Module m) { confirmRemovals(Collections.singletonList(m)); }
 
+    private String removalTitle(ModuleCatalog.Module m) {
+        return snapshot.upgrading(m)
+                ? activity.getString(R.string.cancel_upgrade, m.title(activity)) : m.title(activity);
+    }
+
     private void confirmRemovals(List<ModuleCatalog.Module> chosen) {
         StringBuilder names = new StringBuilder();
-        for (ModuleCatalog.Module m : chosen) names.append("• ").append(m.title(activity)).append('\n');
-        activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.remove_confirm)
-                .setMessage(names.toString().trim()).setNegativeButton(R.string.keep, null)
-                .setPositiveButton(R.string.remove, (dialog, which) -> remove(chosen)).create());
+        for (ModuleCatalog.Module m : chosen) names.append("• ").append(removalTitle(m)).append('\n');
+        boolean cancelUpgrade = chosen.size() == 1 && snapshot.upgrading(chosen.get(0));
+        activity.showAlert(new AlertDialog.Builder(activity)
+                .setTitle(cancelUpgrade ? R.string.cancel_download : R.string.remove_confirm)
+                .setMessage(names.toString().trim()).setNegativeButton(cancelUpgrade ? R.string.not_now : R.string.keep, null)
+                .setPositiveButton(cancelUpgrade ? R.string.cancel_download : R.string.remove,
+                        (dialog, which) -> remove(chosen)).create());
     }
 
     private void remove(List<ModuleCatalog.Module> chosen) {
@@ -537,7 +576,7 @@ final class LibrarySettings {
                 DownloadService.restorePending(activity);
                 dismissSheet();
                 activity.toast(removed.size() != chosen.size()
-                        ? activity.getString(R.string.remove_some_failed, removed.size(), activity.quantity(R.plurals.subject_count, chosen.size()))
+                        ? activity.getString(R.string.remove_some_failed, removed.size(), activity.quantity(R.plurals.download_items, chosen.size()))
                         : activity.quantity(R.plurals.remove_summary, removed.size()));
             };
         }, activity.getString(R.string.remove_error));

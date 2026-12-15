@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="readiness_title">Offline readiness</string>
+    <string name="readiness_refresh">Refresh</string>
+    <string name="readiness_loading">Checking saved files…</string>
+    <string name="readiness_error">Could not read the library. Check your storage and refresh.</string>
+    <string name="readiness_offline">What works offline</string>
+    <string name="readiness_no_books">No books or chapters selected.</string>
+    <string name="readiness_book_count">Books and chapters available: %1$d of %2$d selected</string>
+    <string name="readiness_formats">ZIM archives: %1$d · PDFs: %2$d</string>
+    <string name="readiness_map_ready">India map and place search available offline.</string>
+    <string name="readiness_map_absent">India map not saved.</string>
+    <string name="readiness_map_unfinished">India map not ready. Finish the download and verification.</string>
+    <string name="readiness_map_damaged">India map unavailable. Some map files need checking.</string>
+    <string name="readiness_unavailable">Books and maps are unavailable until the library storage is accessible.</string>
+    <string name="readiness_as_of">Updated at %1$s</string>
+    <string name="readiness_browse">Browse books and map</string>
+
+    <string name="readiness_verification">Library check</string>
+    <string name="readiness_no_check">No successful full check recorded.</string>
+    <string name="readiness_clock">The last check is dated in the future. Check the phone clock and run a full check again.</string>
+    <string name="readiness_last_check">Last successful full check: %1$s</string>
+    <string name="readiness_stale">It has been at least %1$d days. Check again before going offline.</string>
+    <string name="readiness_manifest_error">The signed file list is missing or invalid.</string>
+    <plurals name="readiness_missing">
+        <item quantity="one">%1$d saved file is missing, unreadable or the wrong size.</item>
+        <item quantity="other">%1$d saved files are missing, unreadable or the wrong size.</item>
+    </plurals>
+    <string name="readiness_quick_check">The signed list is valid. Refresh checks access and sizes for previously verified files. A full check verifies their contents offline.</string>
+    <string name="readiness_check_repair">Run a full check, then open Downloads to repair failed items.</string>
+    <string name="readiness_save_first">Save a book, subject or map first.</string>
+    <string name="readiness_verify">Run full check</string>
+
+    <string name="readiness_downloads">Download queue</string>
+    <string name="readiness_queue_empty">No unfinished downloads.</string>
+    <string name="readiness_queue">Unfinished: %1$d · Paused: %2$d · Failed: %3$d</string>
+    <string name="readiness_left">About %1$s left to download, including paused items.</string>
+    <string name="readiness_retry">Retry failed items in Downloads to repair them.</string>
+    <string name="readiness_no_internet">No internet connection. You can still use files saved for offline use.</string>
+    <string name="readiness_repair">Repair in Downloads</string>
+    <string name="readiness_open_downloads">Open Downloads</string>
+
+    <string name="readiness_storage">Library storage</string>
+    <string name="readiness_short">The download queue may not fit. Free up space or move the library.</string>
+    <string name="readiness_low">Low space. Try to leave %1$s free after downloads.</string>
+    <string name="readiness_phone_parts">Unfinished copies from another phone: %1$s</string>
+    <string name="readiness_card_missing">SD card unavailable. Reinsert the card that holds this library, then refresh.</string>
+    <string name="readiness_storage_blocked">Storage unavailable or changed. Check storage and refresh.</string>
+
+    <string name="readiness_age">Content age</string>
+    <string name="readiness_archives">Archive editions: %1$s</string>
+    <string name="readiness_pdfs">PDF editions: %1$s</string>
+    <string name="readiness_range">%1$s – %2$s</string>
+    <plurals name="readiness_months">
+        <item quantity="one">The oldest dated archive is %1$d month old.</item>
+        <item quantity="other">The oldest dated archive is %1$d months old.</item>
+    </plurals>
+    <plurals name="readiness_unknown_dates">
+        <item quantity="one">Edition date unknown for %1$d book or chapter.</item>
+        <item quantity="other">Edition dates unknown for %1$d books or chapters.</item>
+    </plurals>
+    <string name="readiness_edition_note">Edition dates come from the file names. The information inside may be older.</string>
+    <string name="readiness_tile_build">India map tiles built on %1$s. Individual roads and places may be older.</string>
+    <string name="readiness_tile_unknown">India map tile date unknown.</string>
+
+    <string name="readiness_nearby_on">Nearby sharing is running.</string>
+    <string name="readiness_nearby_off">Nearby sharing is off.</string>
+    <string name="readiness_app_only">You can share the Ark app itself. Save books to share them too.</string>
+    <string name="readiness_share_check">Check your library before sharing.</string>
+    <plurals name="readiness_shareable">
+        <item quantity="one">You can share %1$d saved item over Wi-Fi or a hotspot.</item>
+        <item quantity="other">You can share %1$d saved items over Wi-Fi or a hotspot.</item>
+    </plurals>
+    <string name="readiness_seed_on">Background sharing enabled · unmetered connection while charging</string>
+    <string name="readiness_seed_off">Background sharing disabled</string>
+    <string name="readiness_seeding">Background sharing is running.</string>
+    <string name="readiness_wait_seed">Wait for background sharing to finish.</string>
+    <string name="readiness_share">Review nearby sharing</string>
+
+    <string name="readiness_voice_title">Read aloud (optional)</string>
+    <string name="readiness_voice_prompt">Check which offline voices Android lists for English and Hindi. No book text is sent.</string>
+    <string name="readiness_voice_check">Check offline voices</string>
+    <string name="readiness_voice_checking">Checking installed voices…</string>
+    <string name="readiness_voice_error">Could not check voices. Check the text-to-speech engine in Android settings.</string>
+    <string name="readiness_voice_result">Offline voices reported by Android\nEnglish: %1$s · Hindi: %2$s</string>
+    <string name="readiness_voice_found">found</string>
+    <string name="readiness_voice_absent">not found</string>
+</resources>

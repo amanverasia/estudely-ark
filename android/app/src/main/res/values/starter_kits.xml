@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starter_kits">Starter kits</string>
+    <string name="kits_intro">Choose one or more kits, then edit the list below. You can review your selection before downloading.</string>
+    <string name="kits_limit">Limit for new content (MB, optional)</string>
+    <string name="kits_hint">For example, 25.5</string>
+    <string name="kits_budget">This limit applies to this preview only. Your current picks count first. Saved and queued titles don’t count. Ark reserves %1$s once for the signed file list.</string>
+    <string name="kits_existing">Already selected: %1$s</string>
+    <string name="kits_python">Python + Git + SQLite</string>
+    <string name="kits_web">Web development</string>
+    <string name="kits_science">School maths and science</string>
+    <string name="kits_nurses">Nursing students</string>
+    <string name="kits_food">Food, water and gardening</string>
+    <string name="kits_repair">Home repairs</string>
+    <string name="kits_geography">India map and world facts</string>
+    <string name="kits_python_detail">Look up Python syntax, Git commands and SQLite queries.</string>
+    <string name="kits_web_detail">Build a web page with HTML, CSS and JavaScript, and track your changes with Git.</string>
+    <string name="kits_science_detail">Explore maths, physics and chemistry with short articles and PhET simulations.</string>
+    <string name="kits_nurses_detail">Study nursing fundamentals, clinical skills and nutrition with OpenStax textbooks.</string>
+    <string name="kits_food_detail">Read about treating water, preparing food and growing a garden.</string>
+    <string name="kits_repair_detail">Find repair guides for everyday devices and practical projects.</string>
+    <string name="kits_geography_detail">Find places in India and look up countries in the World Factbook.</string>
+
+    <string name="kits_review">Review titles</string>
+    <string name="kits_totals">Total before limit: %1$s · Saved: %2$s · Queued: %3$s</string>
+    <string name="kits_order">Ark tries titles in the order below and counts each only once. Uncheck a title to make room for another.</string>
+    <string name="kits_needed">Space needed: %1$s</string>
+    <string name="kits_left">%1$s · %2$s left</string>
+    <string name="kits_skipped">%1$s · Over limit: %2$d</string>
+    <string name="kits_missing">%1$s · Unavailable: %2$d</string>
+    <string name="kits_over">Your current picks exceed the limit by %1$s. Raise it or change your picks in the catalogue.</string>
+    <string name="kits_invalid">Enter MB with up to six decimal places, or leave the limit blank.</string>
+    <string name="kits_stale">A previous pick is unavailable. Review your selection in the catalogue first.</string>
+    <string name="kits_saved">Saved</string>
+    <string name="kits_kept">Already selected</string>
+    <string name="kits_too_large">Over limit</string>
+    <string name="kits_unavailable">Not in this release</string>
+    <string name="kits_excluded">Left out</string>
+    <string name="kits_fits">Fits</string>
+    <string name="kits_mb">%1$.2f MB</string>
+    <string name="kits_add">Add %1$d</string>
+</resources>

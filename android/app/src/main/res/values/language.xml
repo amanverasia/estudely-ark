@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_language_filter">Filter by book language</string>
+    <string name="catalog_language_inventory">Book language in the whole pack</string>
+    <string name="catalog_language_count">%1$s (%2$d)</string>
+    <string name="catalog_language_all">All languages</string>
+    <string name="catalog_language_en">English</string>
+    <string name="catalog_language_hi">Hindi</string>
+    <string name="catalog_language_gu">Gujarati</string>
+    <string name="catalog_language_mr">Marathi</string>
+    <string name="catalog_language_ta">Tamil</string>
+    <string name="catalog_language_untagged">Untagged</string>
+    <string name="catalog_language_empty">This pack has no %1$s books. Try a topic in English:</string>
+    <string-array name="catalog_language_actions">
+        <item>Show all English books</item>
+        <item>Water</item>
+        <item>Food</item>
+        <item>Mathematics</item>
+        <item>Repair</item>
+    </string-array>
+
+    <!-- The selected book language, not the UI locale, determines the guide. Keep these in the
+         base APK so they also work offline without Play language splits. Each has a native
+         explanation followed by the actions above; the four topic labels double as queries. -->
+    <string-array name="catalog_language_guide_hi" translatable="false">
+        <item>इस संग्रह में हिन्दी की कोई किताब नहीं है। अंग्रेज़ी में कोई विषय खोजें:</item>
+        <item>अंग्रेज़ी की सभी किताबें देखें</item>
+        <item>पानी</item>
+        <item>भोजन</item>
+        <item>गणित</item>
+        <item>मरम्मत</item>
+    </string-array>
+    <string-array name="catalog_language_guide_gu" translatable="false">
+        <item>આ સંગ્રહમાં ગુજરાતી પુસ્તકો નથી. અંગ્રેજી પુસ્તકોમાં વિષય શોધો:</item>
+        <item>બધાં અંગ્રેજી પુસ્તકો જુઓ</item>
+        <item>પાણી</item>
+        <item>ખોરાક</item>
+        <item>ગણિત</item>
+        <item>સમારકામ</item>
+    </string-array>
+    <string-array name="catalog_language_guide_mr" translatable="false">
+        <item>या संग्रहात मराठी पुस्तके नाहीत. इंग्रजी पुस्तकांमध्ये विषय शोधा:</item>
+        <item>सर्व इंग्रजी पुस्तके पहा</item>
+        <item>पाणी</item>
+        <item>अन्न</item>
+        <item>गणित</item>
+        <item>दुरुस्ती</item>
+    </string-array>
+    <string-array name="catalog_language_guide_ta" translatable="false">
+        <item>இந்தத் தொகுப்பில் தமிழ் நூல்கள் இல்லை. ஆங்கில நூல்களில் தலைப்பைத் தேடுங்கள்:</item>
+        <item>அனைத்து ஆங்கில நூல்களையும் காட்டு</item>
+        <item>தண்ணீர்</item>
+        <item>உணவு</item>
+        <item>கணிதம்</item>
+        <item>பழுதுபார்ப்பு</item>
+    </string-array>
+</resources>

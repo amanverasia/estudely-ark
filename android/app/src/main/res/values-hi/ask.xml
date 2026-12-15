@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_title">Ark से पूछें</string>
+    <string name="ask_experimental">प्रयोगात्मक</string>
+    <string name="ask_intro">अपनी जाँची गई किताबों में अंश ढूँढ़ने के लिए सवाल पूछें। Ark इसी डिवाइस पर खोजता है और सवालों का इतिहास सेव नहीं करता।</string>
+    <string name="ask_hint">आप क्या जानना चाहते हैं?</string>
+    <string name="ask_action">अंश खोजें</string>
+    <string name="ask_tip">अंग्रेज़ी या हिन्दी में छोटा सवाल पूछें। Ark हिन्दी के कुछ आम शब्द पहचानता है और हर किताब के अंश उसकी मूल भाषा में दिखाता है।</string>
+    <string name="ask_prompt">सवाल में विषय बताएँ और आठ तक मुख्य शब्द इस्तेमाल करें।</string>
+    <string name="ask_searching">सेव किए गए लेख और PDF के पेज खोजे जा रहे हैं…</string>
+    <string name="ask_stopped">खोज रोक दी गई है। जब चाहें फिर पूछें।</string>
+    <string name="ask_empty">सवाल पूछने के लिए कोई ZIM आर्काइव या ऐसा PDF सेव करें और उसकी जाँच करें जिसका टेक्स्ट चुना जा सके।</string>
+    <string name="ask_unavailable">सेव की गई किताब या स्टोरेज उपलब्ध नहीं है। अपनी लाइब्रेरी जाँचें और फिर कोशिश करें।</string>
+    <string name="ask_error">खोज पूरी नहीं हो सकी। छोटा सवाल पूछें या एक ही किताब में खोजें।</string>
+    <string name="ask_insufficient">जाँचे गए अंशों में पर्याप्त जानकारी नहीं मिली। किताब के शब्दों का इस्तेमाल करें या एक बार में एक किताब में खोजें।</string>
+    <string name="ask_passages">मिलते-जुलते अंश। पूरा संदर्भ पढ़ने के लिए स्रोत खोलें।</string>
+    <string name="ask_coverage">सीमित खोज · जाँचे गए लेख: %1$d · जाँचे गए PDF पेज: %2$d</string>
+    <string name="ask_open">स्रोत खोलें: %1$s</string>
+    <string name="ask_choose">एक किताब में खोजें</string>
+    <string name="ask_scope">इसमें खोजें: %1$s</string>
+    <string name="ask_all">सेव की गई सभी किताबें</string>
+</resources>

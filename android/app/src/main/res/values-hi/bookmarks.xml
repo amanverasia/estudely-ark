@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bookmarks">बुकमार्क</string>
+    <string name="bookmarks_empty">अभी कोई बुकमार्क नहीं है। किसी लेख या PDF के पेज को यहाँ सेव करने के लिए ऊपर दिए गए बुकमार्क आइकन पर टैप करें।</string>
+    <string name="bookmark_article">इस लेख को बुकमार्क करें</string>
+    <string name="bookmark_remove_article">इस लेख से बुकमार्क हटाएँ</string>
+    <string name="bookmark_page">पेज %1$d को बुकमार्क करें</string>
+    <string name="bookmark_remove_page">पेज %1$d से बुकमार्क हटाएँ</string>
+    <string name="bookmark_pdf_page">PDF · पेज %1$d</string>
+    <string name="bookmark_remove">%1$s, %2$s का बुकमार्क हटाएँ</string>
+    <string name="bookmark_added">बुकमार्क जोड़ दिया गया</string>
+    <string name="bookmark_removed">बुकमार्क हटा दिया गया</string>
+    <string name="bookmark_unavailable">यह किताब उपलब्ध नहीं है। इसे डाउनलोड करें या अपनी लाइब्रेरी की फिर से जाँच करें।</string>
+    <string name="bookmark_place_missing">यह लेख या पेज अब इस किताब में नहीं है।</string>
+    <string name="bookmarks_all">सभी बुकमार्क</string>
+    <string name="bookmark_edit">%1$s, %2$s के नोट और सूचियाँ बदलें</string>
+    <string name="bookmark_details">नोट और सूचियाँ</string>
+    <string name="bookmark_note">निजी नोट</string>
+    <string name="bookmark_note_hint">2,000 अक्षर तक लिखें</string>
+    <string name="bookmark_delete_details">इस बुकमार्क को सभी सूचियों से हटाएँ और इसके नोट और हाइलाइट भी मिटाएँ?</string>
+    <string name="save">सेव करें</string>
+    <string name="reading_lists">पठन सूचियाँ</string>
+    <string name="list_name">सूची का नाम</string>
+    <string name="list_new">नई सूची</string>
+    <string name="list_invalid">हर सूची का अलग नाम रखें। नाम खाली न छोड़ें।</string>
+    <string name="list_add_new">नई सूची का नाम (वैकल्पिक)</string>
+    <string name="list_edit">सूची बदलें</string>
+    <string name="list_delete">सूची मिटाएँ</string>
+    <string name="list_delete_hint">यह सूची मिटाने पर बुकमार्क, नोट और हाइलाइट ‘सभी बुकमार्क’ में रहेंगे।</string>
+    <string name="list_empty">इस सूची में अभी कोई बुकमार्क नहीं है। ‘सभी बुकमार्क’ चुनें और किसी बुकमार्क को यहाँ जोड़ने के लिए उसके पास पेंसिल पर टैप करें।</string>
+    <string name="highlights">हाइलाइट</string>
+    <string name="highlight">हाइलाइट करें</string>
+    <string name="highlight_hint">लेख में या PDF के ‘पेज का टेक्स्ट चुनें’ में टेक्स्ट चुनें और फिर ‘हाइलाइट करें’ पर टैप करें।</string>
+    <string name="highlight_keep">हाइलाइट हटाने के लिए उस अंश से टिक हटाकर सेव करें।</string>
+    <string name="highlight_quote">“%1$s”</string>
+    <string name="highlight_saved">हाइलाइट बुकमार्क में सेव हो गया</string>
+    <string name="highlight_exists">पहले से हाइलाइट किया हुआ है</string>
+    <string name="highlight_unavailable">चुने हुए टेक्स्ट को हाइलाइट नहीं कर पाए। 2,000 अक्षर तक का छोटा अंश चुनें।</string>
+    <string name="highlight_full">इस लेख या पेज पर 64 हाइलाइट हैं। पहले बुकमार्क में जाकर कोई हाइलाइट हटाएँ।</string>
+</resources>

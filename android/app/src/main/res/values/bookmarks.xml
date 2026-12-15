@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmarks_empty">No bookmarks yet. Tap the bookmark icon at the top of an article or PDF page to save your place here.</string>
+    <string name="bookmark_article">Bookmark this article</string>
+    <string name="bookmark_remove_article">Remove bookmark from this article</string>
+    <string name="bookmark_page">Bookmark page %1$d</string>
+    <string name="bookmark_remove_page">Remove bookmark from page %1$d</string>
+    <string name="bookmark_pdf_page">PDF · Page %1$d</string>
+    <string name="bookmark_remove">Remove bookmark for %1$s, %2$s</string>
+    <string name="bookmark_added">Bookmark added</string>
+    <string name="bookmark_removed">Bookmark removed</string>
+    <string name="bookmark_unavailable">This book is unavailable. Download it or check your library again.</string>
+    <string name="bookmark_place_missing">This article or page is no longer in the book.</string>
+    <string name="bookmarks_all">All bookmarks</string>
+    <string name="bookmark_edit">Edit notes and lists for %1$s, %2$s</string>
+    <string name="bookmark_details">Notes and lists</string>
+    <string name="bookmark_note">Private note</string>
+    <string name="bookmark_note_hint">Write up to 2,000 characters</string>
+    <string name="bookmark_delete_details">Remove this bookmark from all lists and delete its note and highlights?</string>
+    <string name="save">Save</string>
+    <string name="reading_lists">Reading lists</string>
+    <string name="list_name">List name</string>
+    <string name="list_new">New list</string>
+    <string name="list_invalid">Use a different, non-empty name for each list.</string>
+    <string name="list_add_new">New list name (optional)</string>
+    <string name="list_edit">Edit list</string>
+    <string name="list_delete">Delete list</string>
+    <string name="list_delete_hint">Deleting this list keeps the bookmarks, notes and highlights in All bookmarks.</string>
+    <string name="list_empty">No bookmarks in this list yet. Choose All bookmarks, then tap the pencil next to a bookmark to add it here.</string>
+    <string name="highlights">Highlights</string>
+    <string name="highlight">Highlight</string>
+    <string name="highlight_hint">Select text in an article or in Select page text for a PDF, then tap Highlight.</string>
+    <string name="highlight_keep">Uncheck a passage to remove its highlight when you save.</string>
+    <string name="highlight_quote">“%1$s”</string>
+    <string name="highlight_saved">Highlight saved in Bookmarks</string>
+    <string name="highlight_exists">Already highlighted</string>
+    <string name="highlight_unavailable">Could not highlight this selection. Try a shorter passage of up to 2,000 characters.</string>
+    <string name="highlight_full">This article or page has 64 highlights. Remove one in Bookmarks first.</string>
+</resources>

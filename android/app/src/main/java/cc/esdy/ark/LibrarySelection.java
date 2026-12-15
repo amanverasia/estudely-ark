@@ -14,6 +14,20 @@ final class LibrarySelection {
         return merged;
     }
 
+    /**
+     * An explicit upgrade queues the whole subject once. Keep already verified books readable (and
+     * removable independently of the upgrade) until the full subject passes its own check.
+     */
+    static void foldBooks(ModuleCatalog catalog, Set<String> selected, Set<String> verified) {
+        verified.retainAll(selected);
+        selected.removeIf(id -> {
+            ModuleCatalog.Module m = catalog.find(id);
+            return m != null && m.isBook() && selected.contains(m.folder)
+                    && (verified.contains(m.folder) || !verified.contains(id));
+        });
+        verified.retainAll(selected);
+    }
+
     /** Subjects the torrent should fetch or keep now: everything selected except the paused ones. */
     static Set<String> active(Set<String> selected, Set<String> paused) {
         Set<String> out = new HashSet<>(selected);

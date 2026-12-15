@@ -7,7 +7,6 @@ import cc.esdy.ark.ui.ArkUi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
@@ -16,6 +15,8 @@ import android.os.SystemClock;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -33,26 +34,26 @@ final class LibraryTransfers {
     private final MainActivity activity;
     private final ArkUi style;
     private final LibraryEngine engine;
-    private final SharedPreferences presentation;
+    private final SharingPrompts prompts;
     private final LibraryWork work;
     private final Handler ui;
     private LibrarySnapshot snapshot;
     private NsdDiscovery receiveDiscovery;
     private AlertDialog receiveDialog;
 
-    LibraryTransfers(MainActivity activity, ArkUi style, LibraryEngine engine, SharedPreferences presentation,
+    LibraryTransfers(MainActivity activity, ArkUi style, LibraryEngine engine,
                      LibraryWork work, Handler ui) {
         this.activity = activity;
         this.style = style;
         this.engine = engine;
-        this.presentation = presentation;
+        this.prompts = new SharingPrompts(activity);
         this.work = work;
         this.ui = ui;
     }
 
     private int dp(float value) { return style.dp(value); }
 
-    boolean choosingSource() { return importTree != null || importHttpBase != null; }
+    boolean choosingSource() { return importTree != null || nearby != null; }
 
     void libraryUpdated(LibrarySnapshot next) { snapshot = next; }
 
@@ -93,8 +94,20 @@ final class LibraryTransfers {
     private Uri importTree;
     /** The verified pack folder inside {@link #importTree} (may equal it or be a direct child). */
     private Uri importRoot;
-    /** When copying from another phone: its session URL; null for a USB/SD import. */
-    private String importHttpBase;
+    private static final int REQUEST_SCAN = 47;
+    private NearbySession nearby;
+
+    void onPermissionsResult(int request) { prompts.result(request); }
+
+    void close() {
+        stopReceiveDiscovery();
+        leavePhone();
+    }
+
+    private void leavePhone() {
+        if (nearby != null) nearby.close();
+        nearby = null;
+    }
 
     void startImportPicker() {
         if (PackServerService.isRunning()) { activity.toast(activity.getString(R.string.stop_before_import)); return; }
@@ -112,6 +125,14 @@ final class LibraryTransfers {
     }
 
     void onActivityResult(int request, int result, Intent data) {
+        if (request == REQUEST_SCAN) {
+            if (result != Activity.RESULT_OK || data == null) return;
+            ShareQr qr = ShareQr.parse(data.getStringExtra("qr"));
+            if (qr == null) { activity.toast(activity.getString(R.string.nearby_bad_qr)); return; }
+            if (qr.ssid == null) joinHotspot(qr);
+            else prompts.hotspot(() -> joinHotspot(qr));
+            return;
+        }
         if (request != REQUEST_IMPORT_TREE || result != Activity.RESULT_OK || data == null || data.getData() == null) return;
         Uri tree = data.getData();
         releaseImportTree(); // a previous pick that never started; before the take, in case it is the same folder
@@ -225,9 +246,8 @@ final class LibraryTransfers {
         }
         if (usable.isEmpty()) {
             // Saved subjects stay in the list (disabled), so an empty list means no subject is whole on the source.
-            String where = importHttpBase != null ? activity.getString(R.string.other_phone) : activity.getString(R.string.this_drive);
+            String where = activity.getString(R.string.this_drive);
             releaseImportTree();
-            importHttpBase = null;
             activity.showAlert(new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.nothing_import))
                     .setMessage(activity.getString(plans.isEmpty() ? R.string.source_empty : R.string.source_incomplete, where))
                     .setPositiveButton(activity.getString(R.string.ok), null).create());
@@ -263,19 +283,12 @@ final class LibraryTransfers {
                     : activity.getString(R.string.details_three, subjects, size, activity.getString(R.string.free_size, gb(snapshot.free))));
         };
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.from_source, importHttpBase != null
-                        ? importHttpBase.replaceFirst("^https?://([^/]+)/.*$", "$1")
-                        : SafPackSource.displayName(activity, importRoot != null ? importRoot : importTree)))
+                .setTitle(activity.getString(R.string.from_source,
+                        SafPackSource.displayName(activity, importRoot != null ? importRoot : importTree)))
                 .setView(container)
                 .setPositiveButton(activity.getString(R.string.import_action), null)
-                .setNegativeButton(activity.getString(R.string.cancel), (d, w) -> {
-                    releaseImportTree();
-                    importHttpBase = null;
-                })
-                .setOnCancelListener(d -> {
-                    releaseImportTree();
-                    importHttpBase = null;
-                })
+                .setNegativeButton(activity.getString(R.string.cancel), (d, w) -> releaseImportTree())
+                .setOnCancelListener(d -> releaseImportTree())
                 .create();
         dialog.setOnShowListener(d -> {
             update.run();
@@ -314,14 +327,6 @@ final class LibraryTransfers {
                     .setPositiveButton(activity.getString(R.string.ok), null).create());
             return false;
         }
-        if (importHttpBase != null) {
-            activity.requestNotifications();
-            ImportService.startHttp(activity, importHttpBase, new ArrayList<>(ids));
-            importHttpBase = null;
-            checkedImports.clear();
-            activity.requestSnapshot();
-            return true;
-        }
         if (importTree == null) return false;
         activity.requestNotifications();
         Uri root = importRoot != null ? importRoot : importTree;
@@ -352,11 +357,18 @@ final class LibraryTransfers {
 
     // ---- share with another phone ----
 
-    private static final String SHARE_DRAFT = "shareDraft";
+    void showNearby() {
+        if (PackServerService.isRunning()) { showSharingStatus(); return; }
+        activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.nearby_library)
+                .setItems(new String[]{activity.getString(R.string.share_phone), activity.getString(R.string.copy_phone)},
+                        (d, which) -> { if (which == 0) showShareSheet(); else showReceiveSheet(); })
+                .setNegativeButton(R.string.cancel, null).create());
+    }
 
-    /** Sender: choose subjects, start the local server, show its address and code. */
+    /** No remembered selections: each session starts with an empty offer. */
     void showShareSheet() {
         if (PackServerService.isRunning()) { showSharingStatus(); return; }
+        if (snapshot == null) return;
         if (activity.storageBusy()) { activity.toast(activity.getString(R.string.operation_wait)); return; }
         if (ImportService.isRunning()) { activity.toast(activity.getString(R.string.import_wait)); return; }
         if (!engine.importAllowed()) {
@@ -365,85 +377,79 @@ final class LibraryTransfers {
                     : activity.getString(R.string.pause_first));
             return;
         }
-        List<ModuleCatalog.Module> ready = snapshot.ready;
-        if (ready.isEmpty()) { activity.toast(activity.getString(R.string.save_first)); return; }
-        Set<String> draft = new HashSet<>(presentation.getStringSet(SHARE_DRAFT, new HashSet<>()));
+        List<ModuleCatalog.Module> ready = NearbyOffer.choices(engine.catalog, engine.verified());
+        if (ready.isEmpty()) {
+            if (PackServerService.canOfferApk(activity)) shareOptions(new ArrayList<>(), 0);
+            else activity.toast(activity.getString(R.string.save_first));
+            return;
+        }
+        new NearbyPicker(activity, style, ready, null).show((picker, ids, bytes) -> {
+            picker.dismiss();
+            shareOptions(ids, bytes);
+        }, () -> {}, null);
+    }
+
+    private void shareOptions(ArrayList<String> ids, long bytes) {
         LinearLayout content = style.column();
         content.setPadding(dp(21), dp(6), dp(21), dp(6));
-        List<CheckBox> boxes = new ArrayList<>();
-        for (ModuleCatalog.Module m : ready) {
-            CheckBox box = new CheckBox(activity);
-            box.setText(m.title(activity));
-            box.setTextSize(14);
-            box.setTextColor(style.ink);
-            box.setButtonTintList(ColorStateList.valueOf(style.blue));
-            box.setMinHeight(dp(48));
-            box.setChecked(draft.contains(m.id));
-            content.addView(box);
-            boxes.add(box);
+        if (!ids.isEmpty()) {
+            content.addView(style.text(activity.getString(R.string.catalog_total, ids.size(), gb(bytes)), 14, style.ink, true));
+            style.add(content, style.text(names(ids), 13, style.muted, false), 6);
         }
+        CheckBox hotspot = option(R.string.nearby_hotspot), apk = option(R.string.nearby_share_apk);
+        style.add(content, hotspot, 12);
+        style.add(content, style.text(activity.getString(R.string.nearby_hotspot_detail), 12, style.muted, false), 3);
+        if (PackServerService.canOfferApk(activity)) {
+            apk.setChecked(ids.isEmpty());
+            apk.setEnabled(!ids.isEmpty());
+            style.add(content, apk, 8);
+            style.add(content, style.text(activity.getString(R.string.nearby_apk_detail), 12, style.muted, false), 3);
+        } else style.add(content, style.text(activity.getString(R.string.nearby_split), 12, style.muted, false), 10);
+        int[] minutes = {5, 10, 30};
+        Spinner idle = new Spinner(activity);
+        String[] intervals = new String[minutes.length];
+        for (int i = 0; i < minutes.length; i++) intervals[i] = activity.getString(R.string.nearby_idle, minutes[i]);
+        idle.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, intervals));
+        idle.setSelection(1);
+        idle.setMinimumHeight(dp(48));
+        style.add(content, idle, 10);
         ScrollView scroller = new ScrollView(activity);
         scroller.addView(content);
         showValidated(new AlertDialog.Builder(activity)
                 .setTitle(activity.getString(R.string.share_phone))
-                .setMessage(activity.getString(R.string.sharing_note))
                 .setView(scroller), activity.getString(R.string.start_sharing), () -> {
-            ArrayList<String> ids = new ArrayList<>();
-            for (int i = 0; i < boxes.size(); i++) if (boxes.get(i).isChecked()) ids.add(ready.get(i).id);
-            if (ids.isEmpty()) { activity.toast(activity.getString(R.string.select_subject)); return false; }
             if (activity.storageBusy()) { activity.toast(activity.getString(R.string.operation_wait)); return false; }
-            presentation.edit().putStringSet(SHARE_DRAFT, new HashSet<>(ids)).apply();
-            activity.requestNotifications();
-            PackServerService.start(activity, ids, PackServer.newCode());
-            ui.postDelayed(this::showSharingStatus, 800);
+            boolean create = hotspot.isChecked(), offer = apk.isChecked();
+            int timeout = minutes[idle.getSelectedItemPosition()];
+            Runnable start = () -> prompts.notifications(() -> {
+                PackServerService.start(activity, ids, PackServer.newCode(), create, offer, timeout);
+                activity.dismissSheet();
+                ui.postDelayed(() -> { showSharingStatus(); activity.requestSnapshot(); }, 300);
+            });
+            if (create) prompts.hotspot(start); else start.run();
             return true;
         });
     }
 
-    /** Sender: the live code and address, with Stop. */
+    private CheckBox option(int label) {
+        CheckBox box = new CheckBox(activity);
+        box.setText(label);
+        box.setTextSize(14);
+        box.setTextColor(style.ink);
+        box.setButtonTintList(ColorStateList.valueOf(style.blue));
+        box.setMinHeight(dp(48));
+        return box;
+    }
+
+    private String names(List<String> ids) {
+        List<String> names = new ArrayList<>();
+        for (String id : ids) names.add(engine.catalog.find(id).title(activity));
+        return String.join("\n", names);
+    }
+
     private void showSharingStatus() {
         if (activity.isFinishing() || activity.isDestroyed()) return;
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.sharing_library))
-                .setMessage("")
-                .setPositiveButton(activity.getString(R.string.stop_sharing), (d, w) -> PackServerService.stop(activity))
-                .setNegativeButton(activity.getString(R.string.close), null)
-                .create();
-        activity.showAlert(dialog);
-        final int[] attempts = {0};
-        Runnable update = new Runnable() {
-            @Override public void run() {
-                if (!dialog.isShowing()) return;
-                if (!PackServerService.isRunning()) {
-                    dialog.setMessage(activity.getString(R.string.sharing_stopped));
-                    return;
-                }
-                work.job(() -> {
-                    List<LocalAddress.Candidate> found = PackServerService.addresses(activity.getApplicationContext());
-                    ui.post(() -> {
-                        if (!dialog.isShowing() || activity.isDestroyed()) return;
-                        if (!PackServerService.isRunning()) { run(); return; }
-                        if (PackServerService.code().isEmpty()) dialog.setMessage(activity.getString(R.string.sharing_starting));
-                        else showAddresses(found);
-                        // Check again after the previous read, never queue overlapping interface scans.
-                        ui.postDelayed(this, ++attempts[0] < 8 ? 500 : 3000);
-                    });
-                });
-            }
-
-            private void showAddresses(List<LocalAddress.Candidate> found) {
-                StringBuilder where = new StringBuilder();
-                if (found.isEmpty()) where.append(activity.getString(R.string.no_wifi));
-                for (int i = 0; i < found.size(); i++) {
-                    LocalAddress.Candidate address = found.get(i);
-                    if (i > 0) where.append('\n');
-                    where.append(activity.getString(i == 0 ? R.string.address : R.string.address_alt,
-                            PackServerService.url(address).substring(7), activity.getString(address.kind.label)));
-                }
-                dialog.setMessage(activity.getString(R.string.pair_instructions, PackServerService.code(), where));
-            }
-        };
-        update.run();
+        new SharingStatus(activity, style, work, ui);
     }
 
     /** Receiver: find a sharing phone (or type its address), pair with its code, verify and plan. */
@@ -454,6 +460,18 @@ final class LibraryTransfers {
         if (!snapshot.storageAvailable || snapshot.moving) { activity.toast(activity.getString(R.string.connect_storage)); return; }
         if (activity.isFinishing() || activity.isDestroyed()) return;
         stopReceiveDiscovery();
+        leavePhone();
+        activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.copy_phone)
+                .setItems(new String[]{activity.getString(R.string.nearby_scan), activity.getString(R.string.nearby_find),
+                        activity.getString(R.string.enter_address)}, (d, which) -> {
+                    if (which == 0) activity.startActivityForResult(new Intent(activity, QrScanActivity.class), REQUEST_SCAN);
+                    else if (which == 1) discover();
+                    else askAddress();
+                }).setNegativeButton(R.string.cancel, null).create());
+    }
+
+    private void discover() {
+        activity.toast(activity.getString(R.string.nearby_searching));
         NsdDiscovery nsd = new NsdDiscovery(activity.getApplicationContext());
         receiveDiscovery = nsd;
         AtomicReference<List<NsdDiscovery.Service>> found = new AtomicReference<>(Collections.emptyList());
@@ -554,61 +572,162 @@ final class LibraryTransfers {
         });
     }
 
-    /** Pairs, verifies the other phone's manifest with the built-in key, then shows the subject sheet. */
+    private void joinHotspot(ShareQr qr) {
+        leavePhone();
+        NearbySession session = new NearbySession();
+        nearby = session;
+        WeakReference<LibraryTransfers> owner = new WeakReference<>(this);
+        session.join = ShareJoin.start(activity.getApplicationContext(), qr, new JoinResult(owner, session, qr));
+    }
+
+    /** The service can outlive the Activity that joined the network. */
+    private static final class JoinResult implements ShareJoin.Callback {
+        private final WeakReference<LibraryTransfers> owner;
+        private final NearbySession session;
+        private final ShareQr qr;
+
+        JoinResult(WeakReference<LibraryTransfers> owner, NearbySession session, ShareQr qr) {
+            this.owner = owner;
+            this.session = session;
+            this.qr = qr;
+        }
+
+        @Override public void connected(android.net.Network network) {
+            LibraryTransfers flow = owner.get();
+            if (flow == null || flow.nearby != session || network == null) return;
+            session.network = network;
+            flow.connectAndInspect(qr.host, qr.port, qr.code);
+        }
+
+        @Override public void failed(String reason) {
+            LibraryTransfers flow = owner.get();
+            if (flow == null || flow.nearby != session) return;
+            flow.leavePhone();
+            flow.activity.toast(reason);
+        }
+    }
+
+    /** Pair and verify the edition before comparing. No local inventory goes to the sender. */
     private void connectAndInspect(String host, int port, String code) {
+        if (nearby == null) nearby = new NearbySession();
+        NearbySession session = nearby;
         activity.toast(activity.getString(R.string.connecting));
         work.job(() -> {
-            String error = null, base = null;
-            List<PackImport.SubjectPlan> plans = Collections.emptyList();
             try {
-                String token = pair(host, port, code);
-                base = "http://" + host + ":" + port + "/s/" + token + "/";
-                HttpPackSource source = new HttpPackSource(base);
+                String address = session.address(activity, host);
+                String token = pair(session, address, port, code);
+                session.base = "http://" + address + ":" + port + "/s/" + token + "/";
+                HttpPackSource source = session.source();
                 PackImport.Manifest manifest = PackImport.readAndVerify(source, SshSig.releaseKey());
-                PackImport.checkCompatible(manifest, engine.torrentIndex());
                 source.loadList();
-                plans = PackImport.plan(manifest, engine.catalog, engine.packDir(), source, engine.verified());
-            } catch (Exception e) {
-                error = e.getMessage() == null ? e.toString() : e.getMessage();
-            }
-            final String failure = error, url = base;
-            final List<PackImport.SubjectPlan> planned = plans;
-            activity.runOnUiThread(() -> {
-                if (activity.isDestroyed()) return;
-                if (failure != null) {
-                    activity.showAlert(new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.copy_error))
-                            .setMessage(failure)
-                            .setPositiveButton(activity.getString(R.string.ok), null).create());
+                PackImport.Manifest target = PackImport.readAndVerify(
+                        name -> activity.getAssets().open(name), SshSig.releaseKey());
+                if (!NearbyOffer.sameEdition(manifest, target.bytes)) {
+                    List<PackImport.Entry> changes = NearbyOffer.differences(manifest, target, source);
+                    ui.post(() -> { if (nearby == session) showDifferentEdition(changes); });
                     return;
                 }
-                importHttpBase = url;
-                showImportSheet(planned);
-            });
+                PackImport.checkCompatible(manifest, engine.torrentIndex());
+                List<PackImport.SubjectPlan> plans = PackImport.plan(manifest, engine.catalog,
+                        engine.packDir(), source, engine.verified());
+                ui.post(() -> {
+                    if (nearby != session || activity.isDestroyed() || activity.isFinishing()) return;
+                    if (plans.isEmpty()) { phoneError(activity.getString(R.string.nearby_unavailable)); return; }
+                    new NearbyPicker(activity, style, Collections.emptyList(), plans)
+                            .show(this::confirmPhone, this::leavePhone, this::reverse);
+                });
+            } catch (Exception e) {
+                String message = e instanceof PairProblem ? e.getMessage() : activity.getString(R.string.nearby_unavailable);
+                ui.post(() -> { if (nearby == session) phoneError(message); });
+            }
         });
     }
 
+    private void showDifferentEdition(List<PackImport.Entry> changes) {
+        StringBuilder detail = new StringBuilder(activity.getString(R.string.nearby_edition));
+        for (PackImport.Entry file : changes)
+            detail.append("\n\n").append(BookCatalog.title(file.path)).append(" · ").append(gb(file.bytes));
+        phoneError(detail.toString());
+    }
+
+    private void phoneError(String message) {
+        leavePhone();
+        if (activity.isDestroyed() || activity.isFinishing()) return;
+        activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.copy_error).setMessage(message)
+                .setPositiveButton(R.string.ok, null).create());
+    }
+
+    private void confirmPhone(AlertDialog picker, ArrayList<String> ids, long need) {
+        NearbySession session = nearby;
+        if (session == null) { picker.dismiss(); phoneError(activity.getString(R.string.nearby_unavailable)); return; }
+        // Use the latest inventory for the preview. The service checks again against the live
+        // library and free space. Hand off on the tap, before the user can switch apps.
+        long required = need + LibraryMover.MARGIN_BYTES;
+        if (required > snapshot.free) {
+            activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.space_error)
+                    .setMessage(activity.getString(R.string.import_space, gb(required), gb(snapshot.free)))
+                    .setPositiveButton(R.string.ok, null).create());
+            return;
+        }
+        activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.nearby_review)
+                .setMessage(activity.getString(R.string.nearby_review_detail, gb(need), need) + "\n\n" + names(ids))
+                .setNegativeButton(R.string.back, null)
+                .setPositiveButton(R.string.nearby_copy, (d, w) -> prompts.notifications(() -> {
+                    if (nearby != session || !picker.isShowing()) return;
+                    if (!ImportService.startNearby(activity, session, ids)) {
+                        activity.toast(activity.getString(R.string.wait_others)); return;
+                    }
+                    nearby = null; // The import now owns the network and releases it, even on failure.
+                    picker.dismiss();
+                    activity.dismissSheet();
+                    ui.postDelayed(activity::requestSnapshot, 300);
+                })).create());
+    }
+
+    /** Reverse direction is a fresh, separately approved offer. Never expose our catalogue on pairing. */
+    private void reverse() {
+        activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.nearby_reverse)
+                .setMessage(R.string.nearby_reverse_help)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.next, (d, w) -> showShareSheet()).create());
+    }
+
+    private static final class PairProblem extends java.io.IOException {
+        PairProblem(String message) { super(message); }
+    }
+
     /** Posts the pairing code and returns the session token. */
-    private String pair(String host, int port, String code) throws java.io.IOException {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://" + host + ":" + port + "/pair").openConnection();
+    private String pair(NearbySession session, String host, int port, String code) throws java.io.IOException {
+        java.net.HttpURLConnection c = session.open(new java.net.URL("http://" + host + ":" + port + "/pair"));
         c.setConnectTimeout(10_000);
         c.setReadTimeout(15_000);
         c.setRequestMethod("POST");
         c.setDoOutput(true);
-        c.getOutputStream().write(code.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        int status = c.getResponseCode();
-        try (java.io.InputStream in = status == 200 ? c.getInputStream() : c.getErrorStream()) {
-            String body = in == null ? "" : new String(BoundedInput.read(in,
-                    "/pair response from the sharing phone", HttpPackSource.MAX_PAIR_BYTES),
-                    java.nio.charset.StandardCharsets.UTF_8).trim();
-            if (status != 200) {
-                if (body.isEmpty() || body.equals(PackServer.WRONG_CODE)) body = activity.getString(R.string.wrong_code);
-                else if (body.equals(PackServer.SHARING_STOPPED)) body = activity.getString(R.string.pairing_stopped);
-                throw new java.io.IOException(body);
+        try {
+            try (java.io.OutputStream out = c.getOutputStream()) {
+                out.write(code.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
-            return body;
+            int status = c.getResponseCode();
+            try (java.io.InputStream in = status == 200 ? c.getInputStream() : c.getErrorStream()) {
+                String body = in == null ? "" : new String(BoundedInput.read(in,
+                        "/pair response from the sharing phone", HttpPackSource.MAX_PAIR_BYTES),
+                        java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (status != 200) throw new PairProblem(activity.getString(body.equals(PackServer.SHARING_STOPPED)
+                        ? R.string.pairing_stopped : R.string.wrong_code));
+                if (!body.matches("[a-f0-9]{32}")) throw new PairProblem(activity.getString(R.string.nearby_unavailable));
+                return body;
+            }
         } finally {
             c.disconnect();
         }
+    }
+
+    void cancelImport() {
+        if (!ImportService.fromPhone()) { ImportService.cancel(activity); return; }
+        activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.cancel_import)
+                .setMessage(R.string.nearby_cancel_detail)
+                .setNegativeButton(R.string.back, null)
+                .setPositiveButton(R.string.cancel_import, (d, w) -> ImportService.cancel(activity)).create());
     }
 
     /** Shows the finished import's summary once, then refreshes the library. */
@@ -619,8 +738,15 @@ final class LibraryTransfers {
         String message = s.cancelled ? activity.getString(R.string.cancelled_copy, imported)
                 : imported + (s.alreadySaved > 0 ? " · " + activity.getString(R.string.already_saved, s.alreadySaved) : "")
                 + (s.failed > 0 ? " · " + activity.getString(R.string.failed_subjects, s.failed) : "");
-        activity.showAlert(new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.import_done)).setMessage(message)
-                .setPositiveButton(activity.getString(R.string.ok), null).create());
+        AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle(R.string.import_done)
+                .setPositiveButton(R.string.ok, null);
+        if (ImportService.fromPhone()) {
+            if (s.cancelled) message = activity.getString(R.string.nearby_cancelled, imported);
+            if (s.lowStorage) message += "\n\n" + activity.getString(R.string.space_error);
+            if (s.failed > 0 || s.cancelled) message += "\n\n" + activity.getString(R.string.nearby_retry);
+            dialog.setNeutralButton(R.string.nearby_reverse, (d, w) -> reverse());
+        }
+        activity.showAlert(dialog.setMessage(message).create());
         activity.requestSnapshot();
     }
 }

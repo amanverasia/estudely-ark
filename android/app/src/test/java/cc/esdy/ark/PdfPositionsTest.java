@@ -33,4 +33,19 @@ public class PdfPositionsTest {
         saved = PdfPositions.remember(pages, latest, 0);
         assertFalse(PdfPositions.read(Map.of(PdfPositions.RECENT, saved), "Ark-v1").containsKey(latest));
     }
+
+    @Test public void oldAttachmentPositionIsClaimedOnceAndCannotOverrideANewerPage() {
+        String entry = "Reports/first aid.pdf", legacy = "/cache/zim-pdf/Reports_first_aid.pdf";
+        String one = "/cache/zim-pdf/" + Bookmark.cacheName("Core/One.zim", entry);
+        String two = "/cache/zim-pdf/" + Bookmark.cacheName("Core/Two.zim", entry);
+        Map<String, Integer> pages = PdfPositions.read(Map.of(legacy, 6), "Ark");
+        PdfPositions.migrateAttachment(pages, one, entry);
+        assertEquals(Map.of(one, 6), pages);
+        pages = PdfPositions.read(Map.of(PdfPositions.RECENT, PdfPositions.remember(pages, one, 9)), "Ark");
+        PdfPositions.migrateAttachment(pages, two, entry);
+        assertEquals(Map.of(one, 9), pages);
+        pages.put(legacy, 6);
+        PdfPositions.migrateAttachment(pages, one, entry);
+        assertEquals(Map.of(one, 9), pages);
+    }
 }

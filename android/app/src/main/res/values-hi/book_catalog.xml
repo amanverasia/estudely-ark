@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_books">किताबें देखें</string>
+    <string name="catalog_exact_bytes">%1$s बाइट की सामग्री</string>
+    <string name="catalog_search">किताबें और अध्याय खोजें</string>
+    <string name="catalog_clear_search">खोज मिटाएँ</string>
+    <string name="catalog_filter_subject">विषय के हिसाब से चुनें</string>
+    <string name="catalog_filter_format">फ़ॉर्मैट के हिसाब से चुनें</string>
+    <string name="catalog_filter_value">%1$s ▾</string>
+    <string name="catalog_all_formats">सभी फ़ॉर्मैट</string>
+    <string name="catalog_zim">ZIM संग्रह</string>
+    <string name="catalog_map">पूरा नक्शा</string>
+    <string name="catalog_loading">किताबों की सूची खुल रही है…</string>
+    <string name="catalog_unavailable">Ark में शामिल किताबों की सूची नहीं खुल पाई।</string>
+    <string name="catalog_empty">कोई नतीजा नहीं मिला। कोई और शब्द आज़माएँ या फ़िल्टर बदलें।</string>
+    <string name="catalog_clear_filters">खोज और फ़िल्टर हटाएँ</string>
+    <string name="catalog_missing">सेव की हुई फ़ाइल नहीं मिली या अधूरी है। सेटिंग में जाकर लाइब्रेरी फिर जाँचें।</string>
+    <string name="catalog_total">चुने गए: %1$d · %2$s</string>
+    <string name="catalog_review">चयन देखें</string>
+    <string name="catalog_selection">आपका चयन</string>
+    <string name="catalog_scope">सिर्फ़ यहाँ चुनी हुई सामग्री जुड़ेगी। हस्ताक्षर वाली फ़ाइल सूची के लिए %1$s और लग सकते हैं। सूची से कुछ हटाने के लिए उस पर टैप करें।</string>
+</resources>

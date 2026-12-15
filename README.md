@@ -32,9 +32,11 @@ scripts/sync_torrent.sh release/Estudely-Ark-vX.Y-YYYY-MM.torrent.json   # copy 
 
 ## Android app
 
-Download: [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or [GitHub releases](https://github.com/amanverasia/estudely-ark/releases/latest) (current on GitHub: 2.4). An F-Droid listing is planned for early 2027. Android 8.0 or newer. Signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`.
+Download: [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or the [latest GitHub release](https://github.com/amanverasia/estudely-ark/releases/latest). An F-Droid listing is planned for early 2027. Android 8.0 or newer. Signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`.
 
-The app (`cc.esdy.ark`, source in `android/`, Java with libkiwix, libtorrent4j and BouncyCastle) downloads the chosen subjects of the v1 torrent, checks every file against the signed manifest with the release key built into the app, and reads them offline: ZIM archives with full-text search, PDFs, and the India map with place search. Downloads wait for Wi-Fi unless the user allows mobile data; sharing is opt-in (Wi-Fi and charging only).
+The app (`cc.esdy.ark`, source in `android/`, Java with libkiwix, libtorrent4j and BouncyCastle) checks files from the v1 torrent against the signed manifest with the release key built into the app. It reads ZIM archives, PDFs and the India map offline. Downloads wait for Wi-Fi unless the user allows mobile data. Optional background seeding requires charging and an unmetered network.
+
+[Android 3.0](docs/publishing/release-notes-v3.0.md) lets you pick individual books, save and study passages, use offline speech and map tools, [share a local reading room](docs/PHONE-TO-PHONE.md), [reuse files from a drive](docs/EDITION-UPGRADES.md) and back up reading data. [Ask Ark](docs/ASK-ARK.md) finds passages with citations on the phone. [Mesh research](docs/MESH-LAB.md) runs separately as a simulation.
 
 Build (a Linux machine with JDK 21 and the Android SDK; copy `scripts/local.env.example` to `scripts/local.env` first):
 
@@ -45,13 +47,14 @@ scripts/android_sync.sh assembleRelease bundleRelease     # unsigned per-ABI + u
 scripts/sign_apk.sh                                       # maintainer only: signs with the release key
 ```
 
-F-Droid's build of 2.0 reproduced our APKs. For 2.4, applying the release signatures to our unsigned builds reproduced all four signed APKs byte for byte. Store text and screenshots: `fastlane/metadata/android/en-US/`. Release steps: [docs/publishing/CHECKLIST.md](docs/publishing/CHECKLIST.md). Test results: [docs/PROTOTYPE-RESULTS.md](docs/PROTOTYPE-RESULTS.md). Privacy policy: https://ark.esdy.cc/privacy
+F-Droid's build of 2.0 reproduced our APKs. For 3.0, applying the release signatures to our unsigned builds reproduced all four signed APKs byte for byte. Store text and screenshots: `fastlane/metadata/android/en-US/`. Release steps: [docs/publishing/CHECKLIST.md](docs/publishing/CHECKLIST.md). Test results: [docs/PROTOTYPE-RESULTS.md](docs/PROTOTYPE-RESULTS.md). Privacy policy: https://ark.esdy.cc/privacy
 
 ## Status
 
 - Desktop pack v1.0: released 16 November 2026.
 - Android app: 2.0 and 2.0.1 (bookshelf redesign) released 17 November 2026; 2.1 (SD-card storage, phone-friendly DevDocs, themes, About) on 18 November 2026; 2.1.1 (PDF zoom and remembered page, archive titles) the same day; 2.1.2 (search fixes) on 18 November 2026; 2.1.3 (full-text search fix, background search, PDF cache cleanup) on 8 December 2026; 2.2 (library-wide search, continue reading, import from USB or SD card, phone-to-phone sharing) and 2.2.1 (USB/SD wrapper-folder import and offline-sharing fixes) the same day; 2.3 (pause and resume each subject on its own, live connection details) and 2.3.1 (phone-to-phone sharing shows the right Wi-Fi address) on 9 December 2026.
 - [Android 2.4](docs/publishing/release-notes-v2.4.md) on 15 December 2026: Hindi interface, PDF page jumps, chapter links and selectable text, download controls and fixes for long transfers.
+- [Android 3.0](docs/publishing/release-notes-v3.0.md): signed and [tested directly over 2.4](docs/PROTOTYPE-RESULTS.md#android-30-signed-release-checks-15-dec-2026) on 15 December 2026. Install the update over your existing copy to keep your library and reading data.
 - Bugs and questions: [GitHub issues](https://github.com/amanverasia/estudely-ark/issues).
 
 ## Licence

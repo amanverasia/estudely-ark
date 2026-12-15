@@ -61,12 +61,12 @@ final class ZimSearch {
                             if (entryTitle == null || entryTitle.isEmpty()) entryTitle = entryPath;
                             found.add(new Result(entryTitle, entryPath, ZimWebClient.isPdf(a, entryPath)));
                         } catch (Exception end) {
-                            android.util.Log.w("EstudelyArk", "full-text results ended early", end);
+                            android.util.Log.w("EstudelyArk", "full-text results ended early");
                             break;
                         }
                     }
                 } catch (Exception e) {
-                    android.util.Log.w("EstudelyArk", "full-text search failed", e);
+                    android.util.Log.w("EstudelyArk", "full-text search failed");
                 } finally {
                     if (it != null) it.dispose();
                     if (s != null) s.dispose();
@@ -90,12 +90,12 @@ final class ZimSearch {
                             if (item == null || cancelled.getAsBoolean()) break;
                             found.add(new Result(item.getTitle(), item.getPath(), ZimWebClient.isPdf(a, item.getPath())));
                         } catch (Exception end) {
-                            android.util.Log.w("EstudelyArk", "suggestions ended early", end);
+                            android.util.Log.w("EstudelyArk", "suggestions ended early");
                             break;
                         }
                     }
                 } catch (Exception e) {
-                    android.util.Log.w("EstudelyArk", "suggestion search failed", e);
+                    android.util.Log.w("EstudelyArk", "suggestion search failed");
                 } finally {
                     if (it != null) it.dispose();
                     if (s != null) s.dispose();
@@ -103,7 +103,7 @@ final class ZimSearch {
                 }
             }
         } catch (Exception e) {
-            android.util.Log.w("EstudelyArk", "search failed", e);
+            android.util.Log.w("EstudelyArk", "search failed");
         }
         if (cancelled.getAsBoolean()) found.clear();
         return found;

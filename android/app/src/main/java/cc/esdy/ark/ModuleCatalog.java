@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The phone's view of the pack: which folders of the torrent a user can pick, with sizes taken from the
@@ -14,7 +15,7 @@ import java.util.Map;
  * map module is only the desktop vector map, which the app shows with the pack's own viewer.
  */
 public final class ModuleCatalog {
-    /** One pickable part of the pack. `folder` is the path inside the pack, e.g. "Core/03-Food-and-Growing". */
+    /** The ID is either a whole subject folder (as in 2.4) or the exact path of an independent book. */
     public static final class Module {
         public final String id, folder;
         private final int title, description;
@@ -26,9 +27,18 @@ public final class ModuleCatalog {
             this.id = folder; this.folder = folder; this.title = title; this.description = description; this.optional = optional;
         }
 
-        public boolean contains(String relPath) { return relPath.startsWith(folder + "/"); }
+        private Module(String path, Module subject, long size) {
+            id = path; folder = subject.folder; optional = subject.optional;
+            title = description = 0; bytes = size; files = 1;
+        }
+
+        public boolean isBook() { return !id.equals(folder); }
+        public boolean contains(String relPath) { return isBook() ? id.equals(relPath) : relPath.startsWith(folder + "/"); }
         // The library engine survives locale changes. Resolve the labels in the current UI context.
-        public String title(Context context) { return title == 0 ? titleFrom(folder) : context.getString(title); }
+        public String title(Context context) {
+            if (isBook()) return BookCatalog.title(id);
+            return title == 0 ? titleFrom(folder) : context.getString(title);
+        }
         public String description(Context context) { return description == 0 ? "" : context.getString(description); }
     }
 
@@ -53,12 +63,13 @@ public final class ModuleCatalog {
         KNOWN.put("Extras/Energypedia", new int[]{R.string.energy_title, R.string.energy_detail});
     }
 
+    /** Whole subjects only: the subject picker and USB import use this list. */
     public final List<Module> modules;
-    private final Map<String, Module> byFolder;
+    private final Map<String, Module> byId;
 
-    private ModuleCatalog(List<Module> modules, Map<String, Module> byFolder) {
+    private ModuleCatalog(List<Module> modules, Map<String, Module> byId) {
         this.modules = Collections.unmodifiableList(modules);
-        this.byFolder = Collections.unmodifiableMap(byFolder);
+        this.byId = Collections.unmodifiableMap(byId);
     }
 
     /** Builds the catalogue from (path relative to the pack folder, size) pairs. */
@@ -83,11 +94,45 @@ public final class ModuleCatalog {
             int ka = order(a.folder), kb = order(b.folder);
             return ka != kb ? Integer.compare(ka, kb) : a.folder.compareTo(b.folder);
         });
-        return new ModuleCatalog(out, byFolder);
+        Map<String, Module> byId = new LinkedHashMap<>();
+        for (Module m : out) byId.put(m.id, m);
+        for (int i = 0; i < relPaths.size(); i++) {
+            String path = relPaths.get(i);
+            if (!isBookPath(path)) continue;
+            Module subject = byFolder.get(folderOf(path));
+            if (subject != null) byId.put(path, new Module(path, subject, sizes.get(i)));
+        }
+        return new ModuleCatalog(out, byId);
     }
 
     public Module find(String id) {
-        return byFolder.get(id);
+        return byId.get(id);
+    }
+
+    static boolean isBookPath(String path) {
+        return (path.endsWith(".zim") || path.endsWith(".pdf")) && !excluded(path)
+                && !path.startsWith("Core/05-Maps/") && folderOf(path) != null;
+    }
+
+    /** Keep catalogue order even though preferences store unordered sets. Never invent a file from an ID. */
+    List<Module> selection(Set<String> ids) {
+        List<Module> result = new ArrayList<>();
+        for (Module m : byId.values()) if (ids.contains(m.id)) result.add(m);
+        return result;
+    }
+
+    boolean coversBook(Set<String> ids, String path) {
+        Module book = find(path);
+        return book != null && book.isBook() && (ids.contains(book.id) || ids.contains(book.folder));
+    }
+
+    /** The same readable file list for whole subjects and individual books. Never scan for extra files. */
+    List<Module> booksIn(Set<String> ids) {
+        List<Module> books = new ArrayList<>();
+        for (Module m : byId.values()) {
+            if (m.isBook() && (ids.contains(m.id) || ids.contains(m.folder))) books.add(m);
+        }
+        return books;
     }
 
     static boolean excluded(String rel) {

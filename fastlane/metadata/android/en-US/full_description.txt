@@ -1,13 +1,13 @@
 Estudely Ark puts a library on your phone that keeps working with no internet: health books, an encyclopedia, a map of all of India, repair guides, school science and programming manuals.
 
-Pick the parts you want and the app downloads them once. After that, everything works offline.
+Pick a book, a starter collection or a whole subject. Set a storage budget and check the size before downloading. The controls are available in English and Hindi. The current books are in English.
 
 <b>What's in the library</b>
 * General knowledge: Simple English Wikipedia with pictures, CIA World Factbook
 * Health and sanitation: all 16 Hesperian health books, Wikipedia Medicine, water and sanitation, nursing textbooks
 * Food and growing: food preparation and storage, gardening
 * Repair and practical skills: Appropedia, repair wiki, knots
-* Map of India: every street, with offline search for towns, villages, hospitals and stations
+* Map of India: search for towns, villages, hospitals and stations, save places, measure distances or request a GPS fix
 * Education: science simulations, school textbooks, maths, physics and chemistry
 * Computing: programming manuals, freeCodeCamp, Arch Wiki
 * Optional: iFixit repair guides, Energypedia
@@ -15,10 +15,12 @@ Pick the parts you want and the app downloads them once. After that, everything 
 <b>How it works</b>
 * Downloads use BitTorrent from other people who have the library, plus an always-on server. Downloads wait for Wi-Fi unless you allow mobile data.
 * Every part is checked against a signed list of files before it opens, so you know nothing was changed or damaged on the way.
-* Search across saved subjects, look up places on the map and continue reading where you left off, all offline.
+* Search saved books and continue where you left off. Try Ask Ark to find short passages with links to the original article or PDF page. This experimental search runs on your phone.
+* Bookmark pages, highlight passages and make notes, reading lists and flashcards. Review cards, take quizzes or listen with a compatible offline Android voice.
 * Pause or resume one subject at a time. See speeds, connected peers and estimated time remaining while you download.
 * Keep the library on phone storage or an SD card, and read in light or dark mode with your own text size.
-* Import subjects from a USB drive or SD card. Share selected subjects with a nearby phone over Wi-Fi or a hotspot using a pairing code. No internet is needed for these copies.
+* Check what is ready offline, reuse matching books from a signed Ark folder, or back up reading and study data to a file you choose.
+* Offer selected books over trusted Wi-Fi or a local hotspot. Pair by QR or code and resume interrupted copies. Visitors can also read in a browser. Nearby sharing uses unencrypted HTTP.
 * Optional background sharing over BitTorrent runs while charging on unmetered Wi-Fi. It is off until you switch it on.
 
 <b>Free, no ads, no accounts</b>

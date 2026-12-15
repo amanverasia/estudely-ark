@@ -34,7 +34,12 @@ import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOut
 import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,6 +47,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,6 +59,7 @@ public final class ArkInstrumentation extends Instrumentation {
     private Context app;
     private File root;
     private SharedPreferences prefs;
+    private final Set<String> stores = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Override public void onCreate(Bundle arguments) { start(); }
 
@@ -71,7 +78,12 @@ public final class ArkInstrumentation extends Instrumentation {
             app = new ContextWrapper(target) {
                 @Override public Context getApplicationContext() { return this; }
                 @Override public File getFilesDir() { return root; }
-                @Override public SharedPreferences getSharedPreferences(String name, int mode) { return prefs; }
+                @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                    if (name.equals("library")) return prefs;
+                    String store = root.getName() + "-" + name;
+                    stores.add(store);
+                    return target.getSharedPreferences(store, mode);
+                }
             };
             LibraryEngine engine = LibraryEngine.get(app);
             testLanguages(engine);
@@ -82,7 +94,12 @@ public final class ArkInstrumentation extends Instrumentation {
             if (android.os.Build.VERSION.SDK_INT >= 29) testDrive();
             testMap();
             testPdf();
+            testReadingLists();
+            testStudyBackup(engine);
             testSearch();
+            testNearby(engine);
+            testSpeech(Locale.US, "This is an offline reading test.");
+            testSpeech(Locale.forLanguageTag("hi-IN"), "यह ऑफ़लाइन पढ़ने की जाँच है।");
             status = Activity.RESULT_OK;
         } catch (Throwable error) {
             report.append(android.util.Log.getStackTraceString(error));
@@ -91,6 +108,7 @@ public final class ArkInstrumentation extends Instrumentation {
                 SeedJob.schedule(app, false);
                 DownloadService.pause(app);
                 getTargetContext().deleteSharedPreferences(root.getName());
+                for (String store : stores) getTargetContext().deleteSharedPreferences(store);
             }
             if (root != null) remove(root);
             result.putString("stream", "\n" + report);
@@ -108,6 +126,11 @@ public final class ArkInstrumentation extends Instrumentation {
         if (!ok) throw new AssertionError(message);
     }
 
+    private static final String COMPUTING = "Core/07-Computing-and-Documentation";
+    private static final String PYTHON = COMPUTING + "/devdocs_en_python_2026-10.zim";
+    private static final String DOCTOR = "Core/02-Health-and-Sanitation/Hesperian/"
+            + "Where-There-Is-No-Doctor-2025/en_wtnd_2025_01.pdf";
+
     private void testLanguages(LibraryEngine engine) {
         Configuration config = new Configuration(app.getResources().getConfiguration());
         config.setLocale(Locale.ENGLISH);
@@ -120,8 +143,8 @@ public final class ArkInstrumentation extends Instrumentation {
         String status = hindi.getString(R.string.download_progress, food.title(hindi));
         check(status.contains(food.title(hindi)) && !status.contains("Download"), "fallback download label");
         String peers = hindi.getResources().getQuantityString(R.plurals.peer_count, 2, 2);
-        String note = hindi.getString(R.string.download_note, 35, 0.2, "1 MB/s", peers);
-        check(note.contains("35%") && note.contains(peers), "notification lost progress or peer count");
+        String note = hindi.getString(R.string.download_note, 35, "5 MB", "1 MB/s", peers);
+        check(note.contains("35%") && note.contains("5 MB") && note.contains(peers), "notification lost progress, size or peer count");
         check("1 result".equals(english.getResources().getQuantityString(R.plurals.results, 1, 1))
                 && "2 results".equals(english.getResources().getQuantityString(R.plurals.results, 2, 2)),
                 "search result quantity");
@@ -133,7 +156,7 @@ public final class ArkInstrumentation extends Instrumentation {
         String first = e.catalog.modules.get(0).id, second = e.catalog.modules.get(1).id;
         long metadata = e.torrentIndex().get("MANIFEST.tsv") + e.torrentIndex().get("MANIFEST.tsv.sig");
         e.testWebSeedOnly = true; // no trackers/DHT; never invoke the HTTP fallback
-        for (String subject : Arrays.asList(first, first, second)) {
+        for (String subject : Arrays.asList(first, first, PYTHON, PYTHON, second)) {
             e.setSelected(Collections.singleton(subject));
             try {
                 e.start();
@@ -145,7 +168,14 @@ public final class ArkInstrumentation extends Instrumentation {
             check(!e.isRunning() && new File(root, "engine/resume.dat").length() > 0
                     && subject.equals(prefs.getString("resumeFor", "")), "resume checkpoint missing");
         }
-        report.append("PASS native session start, resume and changed selection\n");
+        e.setPausedByUser(true);
+        e.addSelected(Collections.singleton(PYTHON));
+        check(e.waiting().equals(Collections.singleton(PYTHON)) && e.pausedModules().contains(second),
+                "adding a book resumed an unrelated paused subject");
+        e.setSelected(Collections.singleton(second));
+        e.setPausedByUser(false);
+        e.clearPausedModules();
+        report.append("PASS native session start, resume and changed subject/book selection\n");
     }
 
     private void testJobs(LibraryEngine e) throws Exception {
@@ -192,18 +222,25 @@ public final class ArkInstrumentation extends Instrumentation {
     private void testRejectedImport(LibraryEngine engine) throws Exception {
         try (PackServer sender = new PackServer(0, Collections.emptyMap(), new byte[]{1}, new byte[]{2}, "ABCDEF")) {
             String url = "http://127.0.0.1:" + sender.port() + "/s/" + sender.token() + "/";
-            ImportService.startHttp(app, url, new ArrayList<>(engine.selected()));
-            long deadline = SystemClock.elapsedRealtime() + 10_000;
-            PackImport.Summary result;
-            do {
-                SystemClock.sleep(50);
-                result = ImportService.isRunning() ? null : ImportService.takeSummary();
-            } while (result == null && SystemClock.elapsedRealtime() < deadline);
+            PackImport.Summary result = receive(url, new ArrayList<>(engine.selected()));
             check(result != null && result.failed == 1 && result.imported == 0 && engine.verified().isEmpty()
                     && !new File(engine.packDir(), "MANIFEST.tsv").isFile(), "invalid import was not rejected");
             check(engine.importAllowed(), "import did not release library");
         }
         report.append("PASS foreground import rejects an invalid manifest and releases the library\n");
+    }
+
+    private PackImport.Summary receive(String url, ArrayList<String> ids) {
+        NearbySession connection = new NearbySession();
+        connection.base = url;
+        check(ImportService.startNearby(app, connection, ids), "handoff rejected");
+        long deadline = SystemClock.elapsedRealtime() + 20_000;
+        do {
+            SystemClock.sleep(50);
+            PackImport.Summary result = ImportService.isRunning() ? null : ImportService.takeSummary();
+            if (result != null) return result;
+        } while (SystemClock.elapsedRealtime() < deadline);
+        throw new AssertionError("copy did not finish");
     }
 
     private void testImportGrant() {
@@ -311,5 +348,225 @@ public final class ArkInstrumentation extends Instrumentation {
             archive.dispose();
         }
         report.append("PASS native ZIM cancellation and new search\n");
+        if (book.length() == LibraryEngine.get(app).torrentIndex().get(PYTHON)) {
+            testSavedBook(LibraryEngine.get(app), book);
+        } else report.append("SKIP signed book lifecycle: supply the v1 Python Docs fixture\n");
+    }
+
+    private void testReadingLists() {
+        Bookmark article = Bookmark.of(PYTHON, "array", Bookmark.ARTICLE, "Arrays", "Python");
+        Bookmark page = Bookmark.of("Core/Example.pdf", "", 8, "Arrays", "");
+        Set<String> none = Collections.emptySet();
+        runOnMainSync(() -> {
+            Bookmarks.highlight(app, article, 5, "array");
+            Bookmarks.highlight(app, article, 5, "array");
+            Bookmarks.highlight(app, page, 3, "array");
+        });
+        check(Bookmarks.all(app).size() == 2 && Bookmarks.highlights(app, article).size() == 1,
+                "duplicate titles or passages collided");
+        String longNote = new String(new char[Bookmarks.MAX_NOTE]).replace('\0', 'क');
+        check(Bookmarks.update(app, article, longNote, none, "", none)
+                && !Bookmarks.update(app, article, longNote + "x", none, "Oversized", none)
+                && Bookmarks.note(app, article).equals(longNote) && Bookmarks.lists(app).isEmpty(),
+                "oversized note lost text or partially updated lists");
+        check(Bookmarks.update(app, article, "my note\nहिन्दी", none, "School", none)
+                && !Bookmarks.update(app, page, "not saved", none, "school", none)
+                && Bookmarks.note(app, page).isEmpty(), "duplicate list changed the note");
+        check(Bookmarks.update(app, page, "read later", Collections.singleton("School"), "Later", none)
+                && Bookmarks.changeList(app, "School", "Study")
+                && Bookmarks.lists(app).get("Study").size() == 2, "list rename lost a book");
+        ReadingHistory.clear(app);
+        check(Bookmarks.changeList(app, "Study", null) && Bookmarks.lists(app).size() == 1
+                && Bookmarks.note(app, article).equals("my note\nहिन्दी") && Bookmarks.all(app).size() == 2,
+                "deleting a list or clearing history deleted personal data");
+        Set<String> hit = Collections.singleton(Bookmarks.highlights(app, article).get(0).encoded());
+        check(Bookmarks.update(app, article, "", none, "", hit) && Bookmarks.highlights(app, article).isEmpty()
+                && Bookmarks.note(app, article).isEmpty() && Bookmarks.highlights(app, page).size() == 1,
+                "clearing one passage affected another bookmark");
+        runOnMainSync(() -> { Bookmarks.remove(app, page); Bookmarks.remove(app, article); });
+        check(Bookmarks.lists(app).get("Later").isEmpty() && Bookmarks.all(app).isEmpty()
+                && Bookmarks.note(app, page).isEmpty() && Bookmarks.highlights(app, page).isEmpty(),
+                "bookmark removal left personal data behind");
+        report.append("PASS private notes, lists, highlights and deletion\n");
+    }
+
+    private void testSavedBook(LibraryEngine e, File fixture) throws Exception {
+        e.cancel = false;
+        e.setSelected(Collections.singleton(PYTHON));
+        ModuleCatalog.Module python = e.catalog.find(PYTHON), computing = e.catalog.find(COMPUTING);
+        File saved = new File(e.packDir(), PYTHON);
+        Files.createDirectories(saved.getParentFile().toPath());
+        for (String path : ModuleCatalog.ALWAYS) {
+            try (java.io.InputStream in = getContext().getAssets().open(path)) {
+                Files.copy(in, new File(e.packDir(), path).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        Files.copy(fixture.toPath(), saved.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        check(e.readableBook(PYTHON) == null, "unchecked book was already readable");
+        try {
+            e.start();
+            long deadline = SystemClock.elapsedRealtime() + 15_000;
+            while (!e.allWantedDone() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
+            check(e.allWantedDone(), "native torrent did not find the signed fixture");
+            e.verifyDownloads(() -> false, m -> check(m == python, "verified a different book"));
+        } finally {
+            e.stop();
+        }
+        check(saved.equals(e.readableBook(PYTHON)), "signed book check did not pass");
+        LibrarySnapshot snapshot = new LibrarySnapshot(app, e);
+        check(snapshot.books.equals(Collections.singletonList(python)) && snapshot.ready.isEmpty()
+                && snapshot.additionalBytes(computing) == computing.bytes - python.bytes,
+                "one book was confused with a complete subject");
+        e.addSelected(Collections.singleton(COMPUTING));
+        check(e.isBookVerified(PYTHON) && e.waiting().equals(Collections.singleton(COMPUTING))
+                && !e.verified().contains(COMPUTING), "upgrade changed verified scope");
+        check(new LibrarySnapshot(app, e).bytes(computing) == python.bytes,
+                "the queued upgrade lost the saved book's progress");
+        e.removeModule(computing);
+        check(e.isBookVerified(PYTHON) && saved.isFile() && e.leftoverSubjects().isEmpty(),
+                "cancelling the upgrade removed the saved book");
+        try (java.io.RandomAccessFile out = new java.io.RandomAccessFile(saved, "rw")) {
+            int first = out.read();
+            out.seek(0);
+            out.write(first ^ 1);
+        }
+        LibraryRecheck.Job job = e.beginRecheck();
+        check(job != null && Arrays.equals(job.run(() -> e.recheckLibrary(job)), new int[]{0, 1})
+                && e.readableBook(PYTHON) == null && e.state(python) == LibraryEngine.State.FAILED,
+                "a changed book was still readable after recheck");
+        e.removeModule(python);
+        check(!saved.exists() && e.selected().isEmpty(), "book removal did not clean up");
+        report.append("PASS signed individual book, upgrade cancellation, damage detection and removal\n");
+    }
+
+    private void testStudyBackup(LibraryEngine engine) throws Exception {
+        Set<String> selection = engine.selected();
+        Bookmark article = Bookmark.of(PYTHON, "index", -1, "Python", "Python");
+        runOnMainSync(() -> Bookmarks.highlight(app, article, 0, "Python"));
+        check(Bookmarks.update(app, article, "एक नोट", Collections.emptySet(), "Read", Collections.emptySet()),
+                "adding a reading list failed");
+        StudyCard card = StudyCard.create(article, "Language?", "Python")
+                .review(java.time.LocalDate.now(), true).quiz(java.time.LocalDate.now(), "PYTHON");
+        Map<String, String> deck = Collections.singletonMap(card.id, card.value());
+        StudyBackup.restore(app, deck, true);
+        ReadingHistory.record(app, new File(engine.packDir(), PYTHON).getAbsolutePath(), "Python", "index", "Home");
+        byte[] backup = PortableStore.exportData(app);
+        check(!new String(backup, StandardCharsets.UTF_8).contains(root.getAbsolutePath()), "private path exported");
+        runOnMainSync(() -> Bookmarks.remove(app, article));
+        StudyBackup.restore(app, Collections.emptyMap(), true);
+        ReadingHistory.clear(app);
+        PortableStore.Preview preview = new PortableStore.Preview(app, new ByteArrayInputStream(backup));
+        check(preview.missing.size() == 1 && Bookmarks.all(app).isEmpty(), "preview changed reading data");
+        preview.restore(true);
+        check(StudyBackup.exportData(app).equals(deck) && Bookmarks.note(app, article).equals("एक नोट")
+                && Bookmarks.highlights(app, article).size() == 1 && Bookmarks.lists(app).get("Read").size() == 1
+                && ReadingHistory.last(app, new File(engine.packDir(), PYTHON).getAbsolutePath()) != null
+                && selection.equals(engine.selected()) && engine.pausedByUser(), "restore lost data or changed downloads");
+        report.append("PASS portable notes, highlights, history, study schedule and quiz with missing source\n");
+    }
+
+    private static byte[] visit(String url, String language) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(5000);
+        connection.setReadTimeout(10000);
+        connection.setRequestProperty("Accept-Language", language);
+        try (InputStream input = connection.getInputStream()) {
+            return LibraryEngine.readAll(input);
+        } finally { connection.disconnect(); }
+    }
+
+    private void testNearby(LibraryEngine engine) throws Exception {
+        File zim = new File(app.getCacheDir(), "ark-test.zim"), pdf = new File(app.getCacheDir(), "ark-test.pdf");
+        if (zim.length() != engine.torrentIndex().get(PYTHON) || pdf.length() != engine.torrentIndex().get(DOCTOR)) {
+            report.append("SKIP nearby and citations: supply both signed v1 fixtures\n");
+            return;
+        }
+        PackImport.Manifest signed = PackImport.readAndVerify(name -> app.getAssets().open(name), SshSig.releaseKey());
+        PackImport.checkCompatible(signed, engine.torrentIndex());
+        Map<String, File> books = new java.util.LinkedHashMap<>();
+        books.put(PYTHON, zim);
+        books.put(DOCTOR, pdf);
+        try (PackServer sender = new PackServer(0, books, signed.bytes, signed.signature.getBytes(StandardCharsets.US_ASCII),
+                PackServer.newCode(), null, app)) {
+            String url = "http://127.0.0.1:" + sender.port() + "/s/" + sender.token() + "/";
+            String shelf = new String(visit(url, "hi-IN"), StandardCharsets.UTF_8);
+            java.util.regex.Matcher link = java.util.regex.Pattern.compile("/book/(\\d+)/").matcher(shelf);
+            check(shelf.contains("lang=\"hi\"") && link.find() && !shelf.contains("एक नोट"), "missing Hindi room");
+            String number = link.group(1);
+            String page = new String(visit(url + "book/" + number + "/", "en"), StandardCharsets.UTF_8);
+            String results = new String(visit(url + "find/" + number + "?q=asyncio", "en"), StandardCharsets.UTF_8);
+            check(page.contains("Python") && results.contains("/book/" + number + "/") && sender.visitorCount() == 1,
+                    "missing article, search results or visitor");
+            check(Arrays.equals(visit(url + "view/" + DOCTOR, "en"), Files.readAllBytes(pdf.toPath())), "wrong PDF");
+            report.append("PASS Hindi browser shelf, real ZIM article and search, PDF and visitor count\n");
+            ArrayList<String> ids = new ArrayList<>(books.keySet());
+            ids.add(COMPUTING);
+            check(receive(url, ids).failed > 0 && engine.verified().isEmpty(), "accepted a changed offer");
+            ids.remove(COMPUTING);
+            HttpPackSource source = new HttpPackSource(url);
+            List<PackImport.SubjectPlan> plans = PackImport.plan(signed, engine.catalog, engine.packDir(), source, engine.verified());
+            check(PackImport.defaultSelection(plans).equals(books.keySet()), "offered unselected books");
+            PackImport.Summary stopped = PackImport.copy(signed, PackImport.select(plans, Collections.singleton(PYTHON)),
+                    source, engine.packDir(), new PackImport.Progress() {
+                        boolean stop;
+                        @Override public void subject(String id, PackImport.Status status) {}
+                        @Override public void file(String id, String path, long bytes, long total) { stop = bytes > 0; }
+                        @Override public boolean cancelled() { return false; }
+                        @Override public boolean interrupted() { return stop; }
+                    }, engine::commitEdition);
+            long partial = PackImport.partialBytes(engine.packDir());
+            check(stopped.cancelled && partial > 0 && partial < zim.length() && engine.verified().isEmpty(),
+                    "interruption lost a prefix or published unverified bytes");
+            plans = PackImport.plan(signed, engine.catalog, engine.packDir(), source, engine.verified());
+            long remaining = 0;
+            for (PackImport.SubjectPlan plan : plans) remaining += plan.missingBytes;
+            check(remaining == zim.length() + pdf.length() - partial, "wrong remaining byte count");
+            PackImport.Summary done = receive(url, ids);
+            check(done.imported == 2 && done.failed == 0 && engine.verified().equals(books.keySet())
+                    && PackImport.partialBytes(engine.packDir()) == 0, "signed copy failed");
+            check(receive(url, ids).alreadySaved == 2, "duplicate copy");
+            report.append("PASS changed offer rejected, interrupted transfer resumed, two verified books, duplicate skipped\n");
+        }
+        LibraryRecheck.Job job = engine.beginRecheck();
+        check(job != null && Arrays.equals(job.run(() -> engine.recheckLibrary(job)), new int[]{2, 0}), "recheck failed");
+        ReadinessSnapshot state = new ReadinessSnapshot(app);
+        check(state.manifestValid && state.canShare() && state.files.archives == 1 && state.files.pdfs == 1
+                && state.lastFullCheck > 0 && state.files.missingFiles == 0, "wrong readiness after recheck");
+        report.append("PASS readiness from signed inventory and user-initiated full check\n");
+        for (String question : Arrays.asList("What is asyncio?", "local traditions", "asyncio क्या है?")) {
+            long before = SystemClock.elapsedRealtime();
+            AskLibrary.Result answer = AskLibrary.search(app, question, null, () -> false);
+            long ms = SystemClock.elapsedRealtime() - before;
+            check(answer.error == 0 && !answer.hits.isEmpty(),
+                    "no evidence for " + question + " across " + answer.articles + " articles and " + answer.pages + " pages");
+            AskEvidence.Hit hit = answer.hits.get(0);
+            android.content.Intent citation = AskLibrary.reader(app, hit);
+            check(citation != null && (question.contains("asyncio")
+                    ? PYTHON.equals(hit.book) && hit.entry.equals(citation.getStringExtra("entry")) && hit.entry.equals("library/asyncio")
+                    : DOCTOR.equals(hit.book) && citation.getIntExtra(PdfActivity.BOOKMARK_PAGE, -1) == 1),
+                    "wrong citation: " + hit.book + " page=" + hit.page + " entry=" + hit.entry);
+            report.append("PASS Ask Ark ").append(question).append(" → ").append(hit.page < 0 ? hit.entry : "p. " + (hit.page + 1))
+                    .append(" in ").append(ms).append(" ms; process PSS ").append(android.os.Debug.getPss()).append(" KiB\n");
+        }
+    }
+
+    private void testSpeech(Locale language, String text) throws Exception {
+        CountDownLatch finish = new CountDownLatch(1);
+        AtomicInteger reason = new AtomicInteger(-1);
+        OfflineSpeech[] voice = new OfflineSpeech[1];
+        runOnMainSync(() -> voice[0] = new OfflineSpeech(getTargetContext(), language, new OfflineSpeech.Listener() {
+            @Override public void ready() { voice[0].speak("offline", text, 1f); }
+            @Override public void range(String id, int start, int end) {}
+            @Override public void interrupted(String id) { finish.countDown(); }
+            @Override public void done(String id) { reason.set(0); finish.countDown(); }
+            @Override public void failed(String id, int message) { reason.set(message); finish.countDown(); }
+        }));
+        try {
+            check(finish.await(20, TimeUnit.SECONDS), "voice initialization timed out");
+            check(reason.get() == 0 || reason.get() == R.string.voice_missing || reason.get() == R.string.voice_engine_missing,
+                    "unexpected voice error for " + language + ": " + reason.get());
+            report.append("PASS ").append(language).append(reason.get() == 0
+                    ? " offline utterance completed\n" : " offline voice unavailable, reader declined playback\n");
+        } finally { runOnMainSync(voice[0]::close); }
     }
 }

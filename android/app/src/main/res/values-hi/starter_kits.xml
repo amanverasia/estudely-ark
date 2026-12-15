@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starter_kits">शुरुआती किट</string>
+    <string name="kits_intro">एक या ज़्यादा किट चुनें, फिर नीचे दी गई सूची में बदलाव करें। डाउनलोड करने से पहले आप अपना चयन देख सकते हैं।</string>
+    <string name="kits_limit">नई सामग्री की सीमा (MB में, वैकल्पिक)</string>
+    <string name="kits_hint">उदाहरण के लिए, 25.5</string>
+    <string name="kits_budget">यह सीमा सिर्फ़ इस पूर्वावलोकन के लिए है। पहले आपका मौजूदा चयन गिना जाएगा। सेव की हुई या कतार में लगी किताबें नहीं गिनी जाएँगी। डिजिटल हस्ताक्षर वाली फ़ाइल सूची के लिए एक बार %1$s जोड़ा जाता है।</string>
+    <string name="kits_existing">पहले से चुना हुआ: %1$s</string>
+    <string name="kits_python">Python + Git + SQLite</string>
+    <string name="kits_web">वेब डेवलपमेंट</string>
+    <string name="kits_science">स्कूल का गणित और विज्ञान</string>
+    <string name="kits_nurses">नर्सिंग के विद्यार्थी</string>
+    <string name="kits_food">भोजन, पानी और बागवानी</string>
+    <string name="kits_repair">घर की मरम्मत</string>
+    <string name="kits_geography">भारत का नक्शा और दुनिया की जानकारी</string>
+    <string name="kits_python_detail">Python के नियम, Git के कमांड और SQLite की क्वेरी देखें।</string>
+    <string name="kits_web_detail">HTML, CSS और JavaScript से वेब पेज बनाएँ और Git से बदलावों का हिसाब रखें।</string>
+    <string name="kits_science_detail">छोटे लेखों और PhET सिमुलेशन से गणित, भौतिकी और रसायन विज्ञान समझें।</string>
+    <string name="kits_nurses_detail">OpenStax की किताबों से नर्सिंग की बुनियादी बातें, क्लिनिकल कौशल और पोषण पढ़ें।</string>
+    <string name="kits_food_detail">पानी साफ़ करने, खाना बनाने और बागवानी के बारे में पढ़ें।</string>
+    <string name="kits_repair_detail">रोज़मर्रा के उपकरणों की मरम्मत और उपयोगी प्रोजेक्ट के निर्देश देखें।</string>
+    <string name="kits_geography_detail">भारत में जगहें खोजें और वर्ल्ड फ़ैक्टबुक में देशों की जानकारी देखें।</string>
+
+    <string name="kits_review">चुनी हुई किताबें देखें</string>
+    <string name="kits_totals">सीमा लगाने से पहले कुल: %1$s · सेव: %2$s · कतार में: %3$s</string>
+    <string name="kits_order">Ark नीचे दिए गए क्रम में किताबें जोड़ता है और हर किताब को एक ही बार गिनता है। दूसरी किताब के लिए जगह बनाने के लिए किसी किताब से टिक हटाएँ।</string>
+    <string name="kits_needed">ज़रूरी जगह: %1$s</string>
+    <string name="kits_left">%1$s · %2$s बाकी</string>
+    <string name="kits_skipped">%1$s · सीमा से बाहर: %2$d</string>
+    <string name="kits_missing">%1$s · उपलब्ध नहीं: %2$d</string>
+    <string name="kits_over">आपका मौजूदा चयन सीमा से %1$s ज़्यादा है। सीमा बढ़ाएँ या सूची में जाकर अपना चयन बदलें।</string>
+    <string name="kits_invalid">MB में दशमलव के बाद ज़्यादा से ज़्यादा छह अंक डालें या सीमा खाली छोड़ दें।</string>
+    <string name="kits_stale">पहले चुनी हुई कोई किताब उपलब्ध नहीं है। पहले सूची में अपना चयन जाँचें।</string>
+    <string name="kits_saved">सेव है</string>
+    <string name="kits_kept">पहले से चुना हुआ</string>
+    <string name="kits_too_large">सीमा से बाहर</string>
+    <string name="kits_unavailable">इस संस्करण में नहीं है</string>
+    <string name="kits_excluded">चयन से बाहर</string>
+    <string name="kits_fits">जगह है</string>
+    <string name="kits_mb">%1$.2f MB</string>
+    <string name="kits_add">%1$d जोड़ें</string>
+</resources>

@@ -33,7 +33,9 @@
   <p>Estudely Ark has no accounts, ads, analytics or tracking. You can read saved books and maps offline. Downloading and sharing connect your device to other computers.</p>
 
   <h2>What stays on your device</h2>
-  <p>The app stores your library, subject choices, settings, reading history, saved PDF pages and sharing totals in app storage. You can choose internal storage or a supported SD card. Uninstalling the app removes its app data. Copies you made outside the app remain on your drives.</p>
+  <p>The app stores your library, book and subject choices, settings, reading history, saved PDF pages and sharing totals in app storage. You can keep the library on internal storage or a supported SD card. Uninstalling removes app data. Copies you made outside the app remain on your drives.</p>
+  <p>In Android 3.0, bookmarks, lists, notes, highlights, study cards, progress and saved places are private to the app. Ask Ark looks up passages on this device. It does not send questions to a server or keep a question history. Read aloud sends the selected text to your installed Android speech engine using an offline voice. You choose the engine in Android settings.</p>
+  <p>Reading backups are optional. You choose a local file in Android’s document picker. The backup contains personal reading and study data and selected settings, without the books, saved map pins, network credentials or download queue. It is not encrypted. Keep the file private and delete it separately when you no longer want it.</p>
 
   <h2>Internet downloads and sharing</h2>
   <p>BitTorrent peers can see your IP address and which pieces of the library you have or request. Trackers and the distributed hash table (DHT) help peers find one another and can see your IP address. While downloading, your phone can also send pieces to other peers. If peers are too slow, the app can request files from the Internet Archive, which sees your IP address and the files requested.</p>
@@ -41,7 +43,8 @@
 
   <h2>Copying without the internet</h2>
   <p>For USB or SD card import, you choose a folder in Android’s file picker. The app reads the pack and copies the subjects you select. It leaves the originals unchanged.</p>
-  <p>Sharing with a nearby device is separate from background sharing. When you start it, your phone runs a temporary web server on your Wi-Fi or hotspot. Anyone on that network with the pairing code or session link can copy the shared files. This works without a charger. Transfers use unencrypted HTTP, so use a trusted network, keep the code private and stop sharing when finished. The receiving app checks the signed manifest and file hashes.</p>
+  <p>When you start nearby sharing, your phone runs a temporary web server on your local network. Anyone there with the pairing code or session link can read or copy the files you offer. Your reading data and saved places are not offered. In 3.0, you can also choose to offer the installed APK on supported devices. Anyone on the network can download that APK without a code while sharing runs.</p>
+  <p>Nearby discovery advertises the sharing device’s model and service address. The server receives local IP addresses, file requests and browser search terms. It counts recent visitors in memory. Transfers use unencrypted HTTP, so use a trusted network, keep codes and links private and stop sharing when finished. The receiving app verifies the signed manifest and file hashes. Incomplete copies may stay on your device for resuming; you can remove them in Manage library storage.</p>
 
   <h2>Android permissions</h2>
   <ul>
@@ -49,6 +52,9 @@
     <li>Foreground data sync services keep downloads, imports, library moves and nearby sharing running. Notifications show progress and controls.</li>
     <li>Run at start-up lets Android restore scheduled background sharing after a restart if you enabled it.</li>
     <li>The folder picker grants access to the folder you choose. The app does not request access to all files on your device.</li>
+    <li>In 3.0, camera access is optional for scanning a sharing QR code. Ark decodes frames on the device and does not save photos. You can enter the address and code instead.</li>
+    <li>Wi-Fi and Nearby devices access let Android create or join an optional local hotspot. Android 8–12 requires location permission for this. Ark does not read your position to share files.</li>
+    <li>On the offline map, choosing GPS asks for precise location to show a satellite fix in the foreground. Manual browsing works without permission. You choose whether to save a place. Ark does not send your location to a map service.</li>
   </ul>
 
   <h2>Children</h2>

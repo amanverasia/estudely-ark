@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="room_shelf">साझा लाइब्रेरी</string>
+    <string name="room_local">स्थानीय वाई-फ़ाई पर पढ़ें। जब तक दूसरा फ़ोन शेयर कर रहा है, इस डिवाइस को उसी वाई-फ़ाई से जोड़े रखें।</string>
+    <string name="room_titles">किताबें और अध्याय खोजें</string>
+    <string name="room_subjects">सभी विषय</string>
+    <string name="room_search">खोजें</string>
+    <string name="room_reset">फ़िल्टर हटाएँ</string>
+    <string name="room_results">नतीजे</string>
+    <string name="room_empty">कोई नतीजा नहीं मिला। कोई और शब्द या विषय आज़माएँ।</string>
+    <string name="room_read">पढ़ें</string>
+    <string name="room_map">भारत का नक्शा</string>
+    <string name="room_open_map">नक्शा खोलें</string>
+    <string name="room_download">डाउनलोड करें</string>
+    <string name="room_files">साझा फ़ाइलें और चेकसम</string>
+    <string name="room_back">लाइब्रेरी में लौटें</string>
+    <string name="room_home">किताब का पहला पन्ना</string>
+    <string name="room_contents">विषय सूची</string>
+    <string name="room_articles">इस किताब में खोजें</string>
+    <string name="room_no_articles">कोई लेख नहीं मिला। कुछ और खोजें या किताब का पहला पन्ना खोलें।</string>
+    <string name="room_missing">यह सामग्री साझा लाइब्रेरी में उपलब्ध नहीं है।</string>
+    <string name="room_failed">यह किताब नहीं खुल सकी। फिर कोशिश करें या किताब डाउनलोड करके Kiwix में पढ़ें।</string>
+    <string name="room_too_large">यह पन्ना शेयर कर रहे फ़ोन के लिए बहुत बड़ा है। किताब डाउनलोड करके Kiwix में पढ़ें।</string>
+    <string name="room_denied">शेयर कर रहे फ़ोन पर दिख रहा पूरा पता इस्तेमाल करें।</string>
+    <string name="room_app">Android ऐप पाएँ</string>
+    <string name="room_app_detail">पास के फ़ोन से Estudely Ark इंस्टॉल करें। डाउनलोड पूरा होने तक इसी वाई-फ़ाई से जुड़े रहें।</string>
+    <string name="room_apk">APK डाउनलोड करें</string>
+    <string name="room_install">ऐप इंस्टॉल करने के लिए Android पर डाउनलोड किया हुआ APK खोलें। फिर किताबें कॉपी करने के लिए भेजने वाले से शेयरिंग कोड माँगें।</string>
+</resources>

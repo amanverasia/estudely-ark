@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edition_title">Reuse an Ark edition</string>
+    <string name="edition_summary">Compare a local Ark folder and copy matching books or the map.</string>
+    <string name="edition_intro">Have an older Ark edition or a partial copy of this one? Find books and maps you can use without downloading them again. Ark checks both signed file lists and keeps the edition built into this app.</string>
+    <string name="edition_pick_help">Choose the folder containing MANIFEST.tsv and MANIFEST.tsv.sig on this phone, a USB drive or an SD card. Ark only reads from that folder.</string>
+    <string name="edition_pick">Choose an Ark folder</string>
+    <string name="edition_local">Use the Android Files picker to choose a folder on this device, USB or SD card. Online providers cannot be used here.</string>
+    <string name="edition_comparing">Checking signatures and looking for matching files…</string>
+    <string name="edition_pair">From %1$s · %2$s\nTo %3$s · %4$s</string>
+    <string name="edition_scope">Both signatures verified. These totals cover both full file lists, including desktop files. Matching files still need a content check. Missing and changed files need another copy.</string>
+    <string name="edition_same">Reusable at the same path</string>
+    <string name="edition_renamed">Reusable under a new name</string>
+    <string name="edition_missing">New or missing on drive</string>
+    <string name="edition_replaced">Changed at the same path</string>
+    <string name="edition_retired">Retired · kept on drive</string>
+    <string name="edition_details">See file changes</string>
+    <string name="edition_bytes">%1$s bytes</string>
+    <string name="edition_amount">%1$s · %2$s</string>
+    <string name="edition_arrow">%1$s\n→ %2$s</string>
+    <string name="edition_choices">Choose matches to add to this phone</string>
+    <string name="edition_empty">No new matches for this phone. Saved books are excluded, and the map needs all its files.</string>
+    <string name="edition_all">Select all matches</string>
+    <string name="edition_clear">Clear selection</string>
+    <string name="edition_review">Review selection (%1$d) · %2$s</string>
+    <string name="edition_preparing">Checking library storage…</string>
+    <string name="edition_estimate">To copy, including file lists: %1$s\nAlready in library: %2$s\nIn temporary storage: %3$s\n\nEstimated peak extra space: %4$s (includes %5$s kept free)\nAvailable: %6$s</string>
+    <string name="edition_confirm">Ark will check every selected file, including temporary copies, before adding these items together. Existing files stay in place. No download will start.</string>
+    <string name="edition_copy">Verify and add</string>
+    <string name="edition_copying">Copying matching files…</string>
+    <string name="edition_verifying">Reading back and checking files…</string>
+    <string name="edition_finishing">Saving the selection…</string>
+    <string name="edition_done">Added and checked: %1$d</string>
+    <string name="edition_resume">Keep this screen open while copying. To resume after a stop, choose the folder and items again. Ark rechecks finished files and restarts the interrupted file.</string>
+    <string name="edition_busy">Pause downloads and sharing, wait for library work to finish and check that your library storage is available. Then try again.</string>
+    <string name="edition_invalid">Could not verify both Ark file lists. Choose the original folder with its signed list, and make sure the drive is still connected.</string>
+    <string name="edition_damaged">The copy of %1$s failed its content check. Check the drive or try another signed copy.</string>
+    <string name="edition_conflict">The local file changed or does not match: %1$s. Ark kept it. Review the selection again or use the library check and repair tools.</string>
+    <string name="edition_low">Choose fewer items or free more space. On removable cards, individual files must also be smaller than 4 GiB.</string>
+    <string name="edition_failed">Could not finish. Check both storage locations and try again. Existing books and the source folder are safe.</string>
+    <string name="edition_discard">Clear temporary copies</string>
+    <string name="edition_discard_help">Remove unfinished transfer data for this edition? These files will need to be copied again. Books already in the library and the original folder are kept.</string>
+    <string name="edition_discarded">Temporary copies cleared</string>
+    <string name="edition_names">Book name changes</string>
+    <string name="edition_hint_detail">When a copied book has a unique new path and identical contents, its old and new paths appear here. Use the same page or article. Bookmarks and notes keep their original references.</string>
+    <string name="edition_hint_error">Books were saved, but Ark could not save the list of name changes.</string>
+</resources>

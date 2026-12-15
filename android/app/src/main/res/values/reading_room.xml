@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="room_shelf">Shared library</string>
+    <string name="room_local">Read over local Wi-Fi. Keep this device connected while the other phone is sharing.</string>
+    <string name="room_titles">Search books and chapters</string>
+    <string name="room_subjects">All subjects</string>
+    <string name="room_search">Search</string>
+    <string name="room_reset">Clear filters</string>
+    <string name="room_results">Results</string>
+    <string name="room_empty">No matches. Try a different word or subject.</string>
+    <string name="room_read">Read</string>
+    <string name="room_map">Map of India</string>
+    <string name="room_open_map">Open map</string>
+    <string name="room_download">Download</string>
+    <string name="room_files">Shared files and checksums</string>
+    <string name="room_back">Back to library</string>
+    <string name="room_home">Book home</string>
+    <string name="room_contents">Contents</string>
+    <string name="room_articles">Search in this book</string>
+    <string name="room_no_articles">No articles found. Try another search or open the book home page.</string>
+    <string name="room_missing">This item is not available in the shared library.</string>
+    <string name="room_failed">This book could not be opened. Try again or download the book to read in Kiwix.</string>
+    <string name="room_too_large">This page is too large for the sharing phone. Download the book to read in Kiwix.</string>
+    <string name="room_denied">Use the full address shown on the sharing phone.</string>
+    <string name="room_app">Get the Android app</string>
+    <string name="room_app_detail">Install Estudely Ark from the nearby phone. Stay on this Wi-Fi until the download finishes.</string>
+    <string name="room_apk">Download APK</string>
+    <string name="room_install">Open the downloaded APK on Android to install the app. Then ask the sender for the sharing code to copy books.</string>
+</resources>

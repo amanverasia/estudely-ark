@@ -28,7 +28,8 @@ final class ReadingHistory {
         }
     }
 
-    private static final int MAX = 20;
+    static final int MAX = 20;
+    static final String KEY = "reading.history";
     private static final char FIELD = '\u001f';
     private static final char ROW = '\u001e';
 
@@ -39,23 +40,23 @@ final class ReadingHistory {
     }
 
     static synchronized void clear(Context c) {
-        prefs(c).edit().remove("reading.history").apply();
+        prefs(c).edit().remove(KEY).apply();
     }
 
     /** Moves this archive to the front and remembers the article on screen. */
     static synchronized void record(Context c, String archivePath, String archiveTitle, String entryPath, String title) {
         if (archivePath == null || entryPath == null || entryPath.isEmpty()) return;
-        List<Entry> all = decode(prefs(c).getString("reading.history", ""));
+        List<Entry> all = decode(prefs(c).getString(KEY, ""));
         all.removeIf(e -> e.archivePath.equals(archivePath));
         all.add(0, new Entry(System.currentTimeMillis(), archivePath, clean(archiveTitle), entryPath, clean(title)));
         while (all.size() > MAX) all.remove(all.size() - 1);
-        prefs(c).edit().putString("reading.history", encode(all)).apply();
+        prefs(c).edit().putString(KEY, encode(all)).apply();
     }
 
     /** Newest first. Stale entries whose archive no longer exists are skipped. */
     static synchronized List<Entry> recent(Context c, int limit) {
         List<Entry> out = new ArrayList<>();
-        for (Entry e : decode(prefs(c).getString("reading.history", ""))) {
+        for (Entry e : decode(prefs(c).getString(KEY, ""))) {
             if (out.size() >= limit) break;
             if (new File(e.archivePath).isFile()) out.add(e);
         }
@@ -64,14 +65,14 @@ final class ReadingHistory {
 
     /** The last article read in this archive, or null. */
     static synchronized Entry last(Context c, String archivePath) {
-        for (Entry e : decode(prefs(c).getString("reading.history", "")))
+        for (Entry e : decode(prefs(c).getString(KEY, "")))
             if (e.archivePath.equals(archivePath)) return e;
         return null;
     }
 
     /** After the library moves, point saved history at the new pack location. */
     static synchronized void rewriteRoot(Context c, String oldPackDir, String newPackDir) {
-        List<Entry> all = decode(prefs(c).getString("reading.history", ""));
+        List<Entry> all = decode(prefs(c).getString(KEY, ""));
         String oldPrefix = oldPackDir.endsWith("/") ? oldPackDir : oldPackDir + "/";
         String newPrefix = newPackDir.endsWith("/") ? newPackDir : newPackDir + "/";
         boolean changed = false;
@@ -84,7 +85,7 @@ final class ReadingHistory {
                 out.add(e);
             }
         }
-        if (changed) prefs(c).edit().putString("reading.history", encode(out)).apply();
+        if (changed) prefs(c).edit().putString(KEY, encode(out)).apply();
     }
 
     static String encode(List<Entry> entries) {

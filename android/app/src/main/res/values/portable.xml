@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="portable_title">Back up and restore</string>
+    <string name="portable_includes">Take your bookmarks, notes, reading lists, highlights, reading history, PDF pages, study cards and progress to another phone. Your reader settings travel with them.</string>
+    <string name="portable_excludes">Books, location data, downloads and sharing settings stay on this phone.</string>
+    <string name="portable_export">Back up personal data</string>
+    <string name="portable_private">Save the file on your device or a connected drive. It is not encrypted. Anyone with the file can read your notes.</string>
+    <string name="portable_save">Save a backup</string>
+    <string name="portable_import">Restore from a backup</string>
+    <string name="portable_import_hint">Choose an .arkbackup file to see what it contains and which books are missing. You can review it before making any changes.</string>
+    <string name="portable_choose">Choose a backup</string>
+    <string name="portable_review">Review before restoring</string>
+    <string name="portable_file">In the backup</string>
+    <string name="portable_here">On this phone now</string>
+    <string name="portable_damaged_here">Some data on this phone could not be read. You can replace it with this backup, but you cannot merge it.</string>
+    <string name="portable_counts">Bookmarks: %1$d · Notes: %2$d\nReading lists: %3$d · Highlights: %4$d\nRecent articles: %5$d · PDF positions: %6$d\nStudy cards: %7$d · Reader settings: %8$d</string>
+    <string name="portable_available">All identified books are available on this phone.</string>
+    <string name="portable_missing">Books unavailable on this phone: %1$d</string>
+    <string name="portable_list_missing">See all missing books</string>
+    <string name="portable_keep_missing">Ark keeps your reading progress even when a book is missing. To resume, add the matching book or reconnect your SD card. Restoring starts no downloads.</string>
+    <string name="portable_attachments">For PDFs inside an archive, Ark can match a page position only when you reopen the attachment.</string>
+    <string name="portable_after_merge">After merging</string>
+    <string name="portable_merge_hint">Combine lists and highlights. Keep this phone’s notes, PDF positions, study progress and settings when they differ. History keeps the 20 most recent archives. Up to 512 PDF positions fit, with this phone’s positions first.</string>
+    <string name="portable_merge">Merge with this phone</string>
+    <string name="portable_over_limit">The combined data exceeds Ark’s limits. To merge, first reduce the number of saved items or highlights.</string>
+    <string name="portable_replace">Replace personal data</string>
+    <string name="portable_replace_hint">Keep only the data and reader settings in the backup. This permanently removes other bookmarks, notes, lists, highlights, history, PDF positions, study cards and progress on this phone.</string>
+    <string name="portable_replace_button">Replace with backup</string>
+    <string name="portable_confirm">Replace this phone’s personal data?</string>
+    <string name="portable_picker_error">Could not open the document picker or access the selected file. Try a different local folder.</string>
+    <string name="portable_saving">Saving your backup…</string>
+    <string name="portable_reading">Checking your backup…</string>
+    <string name="portable_restoring">Restoring your personal data…</string>
+    <string name="portable_saved">Backup saved.</string>
+    <string name="portable_restored">Personal data restored.</string>
+    <string name="portable_changed">Your data or library location changed. Wait for any move to finish, then try again.</string>
+    <string name="portable_save_error">Could not save the backup. Check free space and try another local folder.</string>
+    <string name="portable_invalid">Could not read this backup. Choose a complete, supported Ark backup up to 8 MiB. No changes were made.</string>
+    <string name="portable_restore_error">Could not restore the backup. Your previous data was kept. Check free space and try again.</string>
+    <string name="portable_rollback_error">The restore failed and Ark could not save all your previous data again. Keep your backup, check free space and review your saved items.</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="catalog_language_filter">किताब की भाषा के हिसाब से चुनें</string>
+    <string name="catalog_language_inventory">पूरे संग्रह में किताबों की भाषा</string>
+    <string name="catalog_language_count">%1$s (%2$d)</string>
+    <string name="catalog_language_all">सभी भाषाएँ</string>
+    <string name="catalog_language_en">अंग्रेज़ी</string>
+    <string name="catalog_language_hi">हिन्दी</string>
+    <string name="catalog_language_gu">गुजराती</string>
+    <string name="catalog_language_mr">मराठी</string>
+    <string name="catalog_language_ta">तमिल</string>
+    <string name="catalog_language_untagged">भाषा दर्ज नहीं</string>
+    <string name="catalog_language_empty">इस संग्रह में %1$s की कोई किताब नहीं है। अंग्रेज़ी में कोई विषय खोजें:</string>
+    <string-array name="catalog_language_actions">
+        <item>अंग्रेज़ी की सभी किताबें देखें</item>
+        <item>पानी</item>
+        <item>भोजन</item>
+        <item>गणित</item>
+        <item>मरम्मत</item>
+    </string-array>
+</resources>

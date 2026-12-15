@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_title">Ask Ark</string>
+    <string name="ask_experimental">Experimental</string>
+    <string name="ask_intro">Ask a question to find passages in your verified books. Ark searches on this device and keeps no question history.</string>
+    <string name="ask_hint">What would you like to know?</string>
+    <string name="ask_action">Find passages</string>
+    <string name="ask_tip">Try a short question in English or Hindi. Ark recognises a few common Hindi terms and quotes each book in its original language.</string>
+    <string name="ask_prompt">Include a topic and use up to eight keywords.</string>
+    <string name="ask_searching">Checking saved articles and PDF pages…</string>
+    <string name="ask_stopped">Search stopped. Ask again when you’re ready.</string>
+    <string name="ask_empty">Save and verify a ZIM archive or a PDF with selectable text to ask a question.</string>
+    <string name="ask_unavailable">The saved book or storage is unavailable. Check your library and try again.</string>
+    <string name="ask_error">Could not finish the search. Try a shorter question or a single book.</string>
+    <string name="ask_insufficient">Not enough evidence in the passages checked. Try words from the book or search one book at a time.</string>
+    <string name="ask_passages">Matching passages. Open each source to read it in context.</string>
+    <string name="ask_coverage">Limited search · Articles checked: %1$d · PDF pages checked: %2$d</string>
+    <string name="ask_open">Open source: %1$s</string>
+    <string name="ask_choose">Search one book</string>
+    <string name="ask_scope">Searching: %1$s</string>
+    <string name="ask_all">All saved books</string>
+</resources>

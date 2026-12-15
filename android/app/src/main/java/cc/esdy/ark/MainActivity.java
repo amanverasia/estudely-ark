@@ -26,6 +26,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -39,6 +40,7 @@ import org.kiwix.libkiwix.JNIKiwix;
 
 /** Bookshelf, subject catalogue and live downloads. LibraryEngine remains the source of truth. */
 public class MainActivity extends ArkActivity {
+    private static final int REQUEST_BOOKS = 42, REQUEST_READINESS = 43, REQUEST_BACKUP = 44;
     private enum Screen { LIBRARY, SUBJECTS, DOWNLOADS }
     private LibraryEngine engine;
     private ArkUi style;
@@ -53,6 +55,7 @@ public class MainActivity extends ArkActivity {
     private final Set<AlertDialog> alerts = new HashSet<>();
     private LibraryTransfers transfers;
     private LibrarySnapshot snapshot;
+    private String readinessAction;
     private String renderedKey = "";
     private final List<Consumer<LibrarySnapshot>> bindings = new ArrayList<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -80,7 +83,7 @@ public class MainActivity extends ArkActivity {
         if (engine.sharingOn()) SeedJob.schedule(this, true);
         DownloadService.restorePending(this);
         if (BuildConfig.DEBUG && state == null) handleTestIntent(getIntent());
-        transfers = new LibraryTransfers(this, style, engine, presentation, work, ui);
+        transfers = new LibraryTransfers(this, style, engine, work, ui);
         settings = new LibrarySettings(this, style, engine, transfers, work, ui);
         transfers.restore(state);
     }
@@ -107,6 +110,11 @@ public class MainActivity extends ArkActivity {
         TextView by = style.text("Estudely", 11, style.muted, false);
         by.setPaddingRelative(dp(10), dp(5), 0, 0);
         header.addView(by, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        header.addView(style.iconButton("bookmark", getString(R.string.bookmarks),
+                v -> startActivity(new Intent(this, BookmarksActivity.class))));
+        header.addView(style.iconButton("wifi", getString(R.string.nearby_library), v -> {
+            if (snapshot != null) transfers.showNearby();
+        }));
         header.addView(style.iconButton("settings", getString(R.string.settings), v -> { if (snapshot != null) settings.showSettings(); }));
         root.addView(header, new LinearLayout.LayoutParams(-1, dp(58)));
         scroll = new ScrollView(this);
@@ -152,7 +160,8 @@ public class MainActivity extends ArkActivity {
                     snapshot = next;
                     settings.libraryUpdated(next);
                     transfers.libraryUpdated(next);
-                    if (alive && next.queuedForNetwork && next.network.allows(next.mobile) && engine.waitingForNetwork())
+                    if (readinessAction != null) handleReadinessAction();
+                    else if (alive && next.queuedForNetwork && next.network.allows(next.mobile) && engine.waitingForNetwork())
                         resumePendingDownload();
                     if (pending.removeAll(next.selected)) saveDraft();
                     render(false);
@@ -166,7 +175,7 @@ public class MainActivity extends ArkActivity {
                 + ":" + snapshot.network + ":" + snapshot.queuedForNetwork + ":" + snapshot.mobile + ":" + snapshot.checking + ":" + pending + ":" + storageBusy
                 + ":" + snapshot.storageName + ":" + snapshot.storageAvailable + ":" + snapshot.moving
                 + ":" + snapshot.moveRecoveryPending + ":" + snapshot.recoveryMessage + ":" + engine.isRechecking()
-                + ":" + ImportService.isRunning() + ":" + ReadingHistory.encode(snapshot.recent);
+                + ":" + ImportService.isCopying() + ":" + PackServerService.isRunning() + ":" + ReadingHistory.encode(snapshot.recent);
     }
 
     void render(boolean force) {
@@ -226,7 +235,9 @@ public class MainActivity extends ArkActivity {
             style.add(notice, detail, 6);
             style.add(body, notice, 18);
         }
-        if (ImportService.isRunning()) {
+        if (PackServerService.isRunning())
+            style.add(body, style.button(getString(R.string.sharing_live), true, v -> transfers.showShareSheet()), 14);
+        if (ImportService.isCopying()) {
             LinearLayout card = style.column();
             card.setPadding(dp(15), dp(14), dp(15), dp(13));
             card.setBackground(style.bg(style.soft, 14));
@@ -235,7 +246,7 @@ public class MainActivity extends ArkActivity {
             style.add(card, bar, 10);
             TextView detail = style.text("", 12, style.muted, false);
             style.add(card, detail, 8);
-            TextView cancel = style.button(getString(R.string.cancel_import), false, v -> ImportService.cancel(this));
+            TextView cancel = style.button(getString(R.string.cancel_import), false, v -> transfers.cancelImport());
             style.add(card, cancel, 10);
             bindings.add(s -> {
                 int pct = ImportService.progressPercent();
@@ -245,15 +256,28 @@ public class MainActivity extends ArkActivity {
             });
             style.add(body, card, 16);
         }
-        long stored = 0; for (ModuleCatalog.Module m : snapshot.ready) stored += m.bytes;
-        TextView meta = style.text(quantity(R.plurals.subjects_ready, snapshot.ready.size())
-                + (snapshot.ready.isEmpty() ? "" : " · " + getString(R.string.saved_size, gb(stored))), 12, style.muted, false);
+        long stored = 0;
+        for (ModuleCatalog.Module m : snapshot.ready) stored += m.bytes;
+        for (ModuleCatalog.Module m : snapshot.books) stored += m.bytes;
+        List<String> summary = new ArrayList<>();
+        if (!snapshot.ready.isEmpty() || snapshot.books.isEmpty())
+            summary.add(quantity(R.plurals.subjects_ready, snapshot.ready.size()));
+        if (!snapshot.books.isEmpty()) summary.add(quantity(R.plurals.individual_books, snapshot.books.size()));
+        if (snapshot.hasSaved()) summary.add(getString(R.string.saved_size, gb(stored)));
+        TextView meta = style.text(String.join(" · ", summary), 12, style.muted, false);
         style.add(body, meta, 10);
-        if (!snapshot.ready.isEmpty()) {
+        LinearLayout tools = style.row();
+        if (snapshot.hasSaved()) addTool(tools, R.string.shelf_ask, () -> startActivity(new Intent(this, AskActivity.class)));
+        addTool(tools, R.string.shelf_study, () -> startActivity(new Intent(this, StudyActivity.class)));
+        addTool(tools, R.string.shelf_readiness, () ->
+                startActivityForResult(new Intent(this, ReadinessActivity.class), REQUEST_READINESS));
+        style.add(body, tools, 12);
+        if (snapshot.hasSaved()) {
             style.add(body, librarySearchBar(), 14);
+            style.add(body, style.button(getString(R.string.browse_books), false, v -> browseBooks()), 10);
             addRecentReading(body);
-        }
-        if (snapshot.ready.isEmpty()) {
+            if (!snapshot.books.isEmpty()) savedBooks();
+        } else {
             LinearLayout empty = style.column();
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(24), dp(34), dp(24), dp(30));
@@ -263,10 +287,12 @@ public class MainActivity extends ArkActivity {
             welcome.setGravity(Gravity.CENTER); style.add(empty, welcome, 18);
             TextView copy = style.text(getString(R.string.welcome_detail), 14, style.muted, false);
             copy.setGravity(Gravity.CENTER); style.add(empty, copy, 11);
-            style.add(empty, style.button(getString(R.string.first_subject), true, v -> openSubjects()), 22);
+            style.add(empty, style.button(getString(R.string.browse_books), true, v -> browseBooks()), 22);
+            style.add(empty, style.button(getString(R.string.first_subject), false, v -> openSubjects()), 10);
             if (snapshot.storageAvailable) style.add(empty, style.button(getString(R.string.import_drive), false, v -> transfers.startImportPicker()), 10);
             style.add(body, empty, 28);
-        } else {
+        }
+        if (!snapshot.ready.isEmpty()) {
             section(getString(R.string.ready_section), getString(R.string.all_subjects), this::openSubjects);
             int columns = getResources().getConfiguration().fontScale > 1.25f
                     || getResources().getConfiguration().screenWidthDp < 340 ? 1 : 2;
@@ -288,9 +314,41 @@ public class MainActivity extends ArkActivity {
             }
         }
         if (!snapshot.incomplete.isEmpty()) buildCompactDownload();
-        style.add(body, style.button(snapshot.ready.isEmpty() ? getString(R.string.browse_subjects) : getString(R.string.next_subject), false, v -> openSubjects()), 21);
+        if (snapshot.hasSaved()) style.add(body, style.button(getString(snapshot.ready.isEmpty()
+                ? R.string.browse_subjects : R.string.next_subject), false, v -> openSubjects()), 21);
         TextView note = style.text(getString(R.string.offline_note), 11, style.muted, false);
         note.setGravity(Gravity.CENTER); style.add(body, note, 12);
+    }
+
+    private void addTool(LinearLayout row, int label, Runnable action) {
+        TextView button = style.button(getString(label), false, v -> action.run());
+        button.setPadding(dp(4), dp(8), dp(4), dp(8));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        if (row.getChildCount() > 0) params.setMarginStart(dp(7));
+        row.addView(button, params);
+    }
+
+    private void savedBooks() {
+        List<ModuleCatalog.Module> books = snapshot.books;
+        section(getString(R.string.individual_section), books.size() > 5 ? getString(R.string.all_saved_books) : null, () -> {
+            String[] titles = new String[books.size()];
+            for (int i = 0; i < titles.length; i++) titles[i] = books.get(i).title(this);
+            showAlert(new AlertDialog.Builder(this).setTitle(R.string.individual_section)
+                    .setItems(titles, (d, i) -> openModule(books.get(i)))
+                    .setNegativeButton(android.R.string.cancel, null).create());
+        });
+        LinearLayout list = panel();
+        for (int i = 0; i < Math.min(5, books.size()); i++) {
+            ModuleCatalog.Module book = books.get(i);
+            if (i > 0) list.addView(style.divider());
+            String detail = getString(R.string.checked_size, gb(book.bytes));
+            LinearLayout row = style.simpleRow(style.iconName(book), book.title(this), detail);
+            row.addView(style.icon("next", style.blue, 18));
+            style.clickable(row, style.card, 10, v -> openModule(book));
+            ArkUi.group(row, book.title(this) + ", " + detail);
+            list.addView(row);
+        }
+        body.addView(list);
     }
 
     /** The entry point for searching every saved archive at once. */
@@ -365,6 +423,7 @@ public class MainActivity extends ArkActivity {
 
     private void buildSubjects() {
         heading(getString(R.string.explore), getString(R.string.explore_detail));
+        style.add(body, style.button(getString(R.string.browse_books), false, v -> browseBooks()), 14);
         LinearLayout filters = style.row(); filters.setPadding(dp(4), dp(4), dp(4), dp(4));
         filters.setBackground(style.bg(style.soft, 12));
         filter(filters, getString(R.string.available_count, engine.catalog.modules.size() - snapshot.ready.size()), !savedOnly, false);
@@ -387,9 +446,9 @@ public class MainActivity extends ArkActivity {
             LinearLayout total = style.row();
             TextView chosen = style.text(quantity(R.plurals.subjects_selected, pending.size()), 12, style.ink, true);
             total.addView(chosen, new LinearLayout.LayoutParams(0, -2, 1));
-            long bytes = 0; for (String id : pending) { ModuleCatalog.Module m = engine.catalog.find(id); if (m != null) bytes += m.bytes; }
+            long bytes = 0; for (String id : pending) { ModuleCatalog.Module m = engine.catalog.find(id); if (m != null) bytes += snapshot.additionalBytes(m); }
             total.addView(style.text(gb(bytes), 12, style.muted, false)); footer.addView(total);
-            TextView download = style.button(getString(R.string.add_downloads), true, v -> addDownloads());
+            TextView download = style.button(getString(R.string.add_downloads), true, v -> addSubjects());
             download.setEnabled(!pending.isEmpty() && !storageBusy && !engine.isRechecking()
                     && snapshot.storageAvailable && !snapshot.moving);
             download.setAlpha(download.isEnabled() ? 1f : .45f);
@@ -426,9 +485,11 @@ public class MainActivity extends ArkActivity {
             style.clickable(row, style.card, 10, v -> show(Screen.DOWNLOADS));
             ArkUi.group(row, getString(R.string.progress_open, m.title(this)));
         } else {
+            String size = snapshot.additionalBytes(m) == m.bytes ? gb(m.bytes)
+                    : getString(R.string.complete_subject, gb(snapshot.additionalBytes(m)));
             subtitle.setText(m.optional
-                    ? getString(R.string.details_three, gb(m.bytes), getString(R.string.optional), conciseDescription(m))
-                    : getString(R.string.details, gb(m.bytes), conciseDescription(m)));
+                    ? getString(R.string.details_three, size, getString(R.string.optional), conciseDescription(m))
+                    : getString(R.string.details, size, conciseDescription(m)));
             FrameLayout check = new FrameLayout(this);
             check.setBackground(style.bg(selected ? style.blue : style.card, 10, selected ? style.blue : style.line));
             if (selected) check.addView(style.icon("check", style.dark ? style.paper : android.graphics.Color.WHITE, 14), new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
@@ -509,11 +570,12 @@ public class MainActivity extends ArkActivity {
             body.addView(tasks);
         } else {
             LinearLayout empty = style.column(); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(20), dp(26), dp(20), dp(26));
-            empty.addView(style.icon(snapshot.ready.isEmpty() ? "download" : "check", style.blue, 46));
-            TextView message = style.text(snapshot.ready.isEmpty() ? getString(R.string.no_downloads) : getString(R.string.everything_ready), 20, style.ink, true);
+            empty.addView(style.icon(snapshot.hasSaved() ? "check" : "download", style.blue, 46));
+            TextView message = style.text(getString(snapshot.hasSaved() ? R.string.everything_ready : R.string.no_downloads), 20, style.ink, true);
             message.setGravity(Gravity.CENTER); style.add(empty, message, 16);
             style.add(empty, style.button(getString(R.string.choose_subjects), false, v -> openSubjects()), 19); style.add(body, empty, 20);
         }
+        if (!snapshot.books.isEmpty()) savedBooks();
         if (!snapshot.ready.isEmpty()) {
             section(getString(R.string.saved_checked), quantity(R.plurals.subject_count, snapshot.ready.size()), null);
             LinearLayout ready = panel(); int n = 0;
@@ -687,19 +749,37 @@ public class MainActivity extends ArkActivity {
         }
     }
 
-    private void addDownloads() {
-        if (pending.isEmpty() || storageBusy) return;
-        if (engine.isRechecking()) { toast(getString(R.string.check_wait)); return; }
-        if (engine.isMoving() || LibraryMoveService.isRunning()) { toast(getString(R.string.move_wait)); return; }
-        if (!engine.storageAvailable()) { toast(getString(R.string.storage_needed, engine.storageName())); return; }
-        final Set<String> additions = new HashSet<>(pending);
+    private void addSubjects() {
+        Set<String> subjects = new HashSet<>(pending);
+        for (ModuleCatalog.Module item : snapshot.incomplete) {
+            if (item.isBook() && subjects.contains(item.folder)) {
+                showAlert(new AlertDialog.Builder(this).setTitle(R.string.upgrade_subject)
+                        .setMessage(R.string.upgrade_subject_detail)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.add_downloads, (d, w) -> addDownloads(subjects, false)).create());
+                return;
+            }
+        }
+        addDownloads(subjects, false);
+    }
+
+    private void addDownloads(Set<String> additions, boolean fromBooks) {
+        if (additions.isEmpty() || storageBusy) return;
+        String reason = DownloadService.blocked(this, engine);
+        if (reason != null) { toast(reason); return; }
         runStorageJob(() -> {
-            long need = engine.bytesStillNeeded(additions), free = engine.allocatableBytes();
+            Set<String> queue = engine.pausedByUser() ? new HashSet<>() : engine.waiting();
+            queue.addAll(additions);
+            long need = engine.bytesStillNeeded(queue), free = engine.allocatableBytes();
             return () -> {
                 if (need > free) {
-                    showAlert(new AlertDialog.Builder(this).setTitle(getString(R.string.space_error))
+                    AlertDialog.Builder alert = new AlertDialog.Builder(this).setTitle(getString(R.string.space_error))
                             .setMessage(getString(R.string.download_space, gb(need), gb(free)))
-                            .setPositiveButton(getString(R.string.ok), null).create());
+                            .setPositiveButton(getString(R.string.ok), null);
+                    if (fromBooks) alert.setNeutralButton(R.string.catalog_review, (d, w) ->
+                            startActivityForResult(new Intent(this, BookCatalogActivity.class)
+                                    .putStringArrayListExtra(BookCatalogActivity.EXTRA_BOOKS, new ArrayList<>(additions)), REQUEST_BOOKS));
+                    showAlert(alert.create());
                     return;
                 }
                 engine.addSelected(additions);
@@ -754,7 +834,7 @@ public class MainActivity extends ArkActivity {
 
     private String downloadTitle() {
         List<ModuleCatalog.Module> h = headline();
-        return h.size() == 1 ? style.shortTitle(h.get(0)) : quantity(R.plurals.subject_count, h.size());
+        return h.size() == 1 ? style.shortTitle(h.get(0)) : quantity(R.plurals.download_items, h.size());
     }
     /** Incomplete subjects that are not paused. */
     private List<ModuleCatalog.Module> counted() {
@@ -808,15 +888,67 @@ public class MainActivity extends ArkActivity {
     }
 
     private void openSubjects() { savedOnly = false; show(Screen.SUBJECTS); }
+    private void browseBooks() {
+        if (storageBusy) { toast(getString(R.string.operation_wait)); return; }
+        startActivityForResult(new Intent(this, BookCatalogActivity.class), REQUEST_BOOKS);
+    }
+
     private void openModule(ModuleCatalog.Module m) {
         if (engine.isMoving() || LibraryMoveService.isRunning()) { toast(getString(R.string.move_wait)); return; }
         if (!engine.storageAvailable()) { toast(storageBlockMessage()); return; }
         if (engine.state(m) != LibraryEngine.State.READY) { toast(getString(R.string.subject_busy)); return; }
-        startActivity(new Intent(this, ModuleActivity.class).putExtra("module", m.id));
+        if (m.isBook()) {
+            File file = new File(engine.packDir(), m.id);
+            Class<?> reader = m.id.endsWith(".pdf") ? PdfActivity.class : ZimActivity.class;
+            startActivity(new Intent(this, reader).putExtra("path", file.getAbsolutePath()));
+        } else startActivity(new Intent(this, ModuleActivity.class).putExtra("module", m.id));
+    }
+
+    void openBackup() {
+        dismissSheet();
+        startActivityForResult(new Intent(this, BackupActivity.class), REQUEST_BACKUP);
+    }
+
+    private void handleReadinessAction() {
+        String action = readinessAction;
+        readinessAction = null;
+        switch (action) {
+            case "verify": settings.recheckLibrary(); break;
+            case "downloads": show(Screen.DOWNLOADS); break;
+            case "storage": settings.showStorage(); break;
+            case "share": transfers.showShareSheet(); break;
+            case "books": browseBooks(); break;
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        transfers.onPermissionsResult(request);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_READINESS) {
+            // Wait for a fresh snapshot on resume, including after the OS recreated this Activity.
+            if (result == RESULT_OK && data != null) readinessAction = data.getStringExtra("action");
+            return;
+        }
+        if (request == REQUEST_BACKUP) {
+            if (result == RESULT_OK) recreate();
+            return;
+        }
+        if (request == REQUEST_BOOKS) {
+            if (result != RESULT_OK || data == null) return;
+            ArrayList<String> ids = data.getStringArrayListExtra(BookCatalogActivity.EXTRA_BOOKS);
+            if (ids == null) return;
+            Set<String> existing = engine.selected(), additions = new java.util.LinkedHashSet<>();
+            for (String id : ids) {
+                ModuleCatalog.Module m = engine.catalog.find(id);
+                if (m != null && !existing.contains(id) && !existing.contains(m.folder)) additions.add(id);
+            }
+            addDownloads(additions, true);
+            return;
+        }
         transfers.onActivityResult(request, result, data);
     }
 
@@ -863,7 +995,7 @@ public class MainActivity extends ArkActivity {
         super.onStop();
     }
     @Override protected void onDestroy() {
-        transfers.stopReceiveDiscovery();
+        transfers.close();
         // Dismiss without cancelling so the next activity can reuse the drive grant.
         for (AlertDialog dialog : new ArrayList<>(alerts)) dialog.dismiss();
         alerts.clear();

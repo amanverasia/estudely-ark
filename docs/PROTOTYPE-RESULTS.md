@@ -411,3 +411,172 @@ Android 16 x86_64 emulator, debug app, mobile data available and Wi-Fi-only down
 - A separate upgrade rehearsal with temporary signing keys kept the Python documentation archive, its SHA-256, a saved PDF page and subject selections. Search and reading worked offline. Checking all 482 book labels in English and Hindi found no non-empty files shown as `0 MB`.
 - All four release APKs verified with the published certificate. Applying each signature to its unsigned build with `apksigcopier` reproduced the signed APK byte for byte. The signed universal APK measured 205,624,324 bytes (206 MB rounded). This comparison used the project builds, not an independent F-Droid rebuild.
 - `bundletool` 1.18.3 validated the signed Play bundle (`cc.esdy.ark`, version code 2400). Its 200 original entries matched the unsigned build; only the three signing entries were added.
+
+## Android 2.5 development: individual downloads and saved reading (15 Dec 2026)
+
+Tested the development branch on a disposable Android 16 x86_64 emulator. This was a debug
+upgrade rehearsal, not a signed release or a test on a physical SD card.
+
+- 199 JVM tests passed with no skips. Debug and release lint each reported 0 errors and 13
+  warnings. The English and Hindi resources matched for all 545 string/plural names and
+  numbered format arguments. All 11 offline instrumentation checks passed, including a native
+  torrent restart, signed book verification, same-length corruption, removal and private data
+  deletion.
+- The bundled v1 catalogue contained 450 PDFs, 32 ZIMs and one grouped India map. The sum of
+  their manifest sizes was 15,482,891,841 bytes. With networking off, title search, subject
+  and format filters, clearing an empty search, editing the cart and rotating the screen worked.
+  A 7 MB starter-kit limit kept Python and Git and skipped SQLite. A saved Python archive was
+  excluded on the next preview. A request larger than available storage returned all five picks
+  to review.
+- Installed over a debug build of 2.4 with dark theme, a paused Food and growing subject and
+  reading history created with the debug reader shortcuts. The install time, theme and pause
+  survived. The shelf withheld the unverified history entry. Review showed 4,775,641 bytes for
+  Python Docs and 289,242 for *Where There Is No Doctor*, chapter 2 (5,064,883 total). The service
+  checked these pre-positioned files against the signed manifest after Wi-Fi became available;
+  this exercised the queue and verification, not a network transfer. Back offline, Continue
+  reading reopened `array`, the PDF resumed at page 3, and a page 3 bookmark still opened there
+  after reading page 4. Cancelling a full Health download kept the checked chapter and its progress.
+- Created highlights with the native selection menus in a ZIM article and a PDF text view, added
+  a note, and put both places in one named list. After restarting and moving the library to a
+  virtual removable volume, both places opened with the highlights visible. With the volume
+  unmounted, the note stayed accessible and the reader explained how to reconnect. Remounted,
+  removed a highlight and deleted a list in Hindi, then moved the books back to phone storage.
+  Clearing history, resetting automatic page positions and removing a book did not erase its
+  bookmarks. A blank PDF page returned no selectable text.
+
+## Android 3.0 release candidate (15 Dec 2026)
+
+The upgrade target is 2.4 → 3.0. Versions 2.5–2.8 were development checkpoints. These
+results cover the unsigned build and disposable x86_64 emulators, before release signing.
+
+### Build
+
+- 299 JVM tests in 47 suites passed with no skips. Debug and release lint each reported
+  0 errors and 30 warnings. The English and Hindi resources matched for 928 strings,
+  25 plurals and five arrays, including format arguments. Four non-translatable arrays
+  provide native-script topic guides in both interfaces.
+- Measured clean release outputs below. Each APK passed `zipalign -c -P 16 4`. The signed
+  v1 manifest and signature in all five outputs matched the test resources byte for byte.
+  `bundletool` 1.18.3 validated the AAB and confirmed `cc.esdy.ark` 3.0 (3000), SDK
+  26 minimum / 36 target and disabled language splitting. Camera, GPS and Wi-Fi are
+  optional features. These sizes exclude release signatures.
+
+| Output | Code | Unsigned bytes |
+|---|---:|---:|
+| Universal APK | 3000 | 206,203,765 |
+| armeabi-v7a APK | 3001 | 68,643,645 |
+| arm64-v8a APK | 3002 | 76,047,629 |
+| x86_64 APK | 3003 | 74,934,247 |
+| Play bundle | 3000 | 68,591,357 |
+
+On an offline Android 16 emulator, installed a copy of the shrunk x86_64 release
+APK signed with a disposable test key. The torrent catalogue showed 483 choices.
+Imported and verified Python from the partial signed folder. **Ask Ark** opened the
+`asyncio` citation in the ZIM reader. English read-aloud showed the current passage,
+paused, changed from 1× to 0.75×, resumed and stopped.
+
+### Upgrade and offline reading
+
+- Installed 3.0 over a 2.4 debug installation on Android 16. Dark theme, the paused Food
+  and growing download, Python Tutorial history and page 3 of *Where There Is No Doctor*,
+  chapter 2 survived. The PDF still matched the signed hash. **Offline check** listed
+  one paused download. **Run full check** verified the two saved books and recorded the
+  check time without resuming the download.
+- With no default network and both signed fixtures, all 20 instrumentation checks
+  passed without skips on Android 16 and 14. They covered native torrent and search,
+  storage grants, verification and damage detection, reading and study data, HTTP
+  reading, interrupted import, duplicate skipping, readiness and
+  [cited search](ASK-ARK.md). English speech completed
+  on Android 16. On the final run Android 14 reported no English voice, and neither
+  emulator had an offline Hindi voice. The reader declined playback in each missing case.
+- In the Hindi interface, the catalogue counted 482 English books and chapters, one
+  untagged map and zero Gujarati books. The Gujarati **પાણી** shortcut found the English
+  *Water Treatment Library* without queuing a download.
+- **Ask Ark** found `local traditions` and opened chapter 1 on PDF page 2. Created a card
+  from that bookmark, reviewed it and answered a quiz correctly with different letter case.
+  The Hindi study screen retained the next day's review and 1/1 score.
+- Exported a 912-byte reading backup through Android Files on Android 16. On Android 14
+  a truncated 90-byte copy was rejected before preview. Merged the original via Files
+  and restarted Ark. The Python Tutorial history, two PDF positions, bookmark, study
+  card, next review and quiz score survived. The card reopened chapter 1 at page 2
+  with the bookmark present. The three saved files still matched the signed hashes.
+- Using Android Files with a partial signed v1 folder, **Reuse an Ark edition** adopted
+  the existing Python ZIM on Android 16 and copied chapter 1 on Android 14. Each reported
+  one checked item. Comparisons between *different* signed editions used generated test
+  fixtures, as described in [Edition upgrades](EDITION-UPGRADES.md).
+
+### Nearby library
+
+- On emulator Wi-Fi, Android 16 offered the Python ZIM (4,775,641 signed bytes). Android
+  14 accepted it, then offered chapter 1 (452,195 signed bytes) in a separate session.
+  Android 16 reviewed and accepted the return offer. Both devices recorded both books as
+  verified and each file's SHA-256 matched the manifest.
+- Decoded the pairing, browser and APK QR codes from screenshots using ZXing. Tested
+  camera and Nearby devices explanations, denial and manual pairing. Concurrent HTTP
+  clients opened the shelf, searched and read a ZIM article. The sender showed two recent
+  visitors. The optional APK download matched the installed debug APK in that run
+  (150,755,610 bytes). Adding ZXing Core alone to otherwise identical 2.4 debug builds
+  changed the APK from 149,082,164 to 149,377,076 bytes (+294,912); this does not measure
+  its contribution after release shrinking.
+- Pressing Home immediately after **Copy to this phone** could abandon the handoff while
+  the activity waited for a worker. After moving the handoff to confirmation, tested
+  against a local HTTP fixture on Android 14. Pressed Home, confirmed the service was
+  running and force-stopped the app after 196,608 of 289,242 bytes reached disk. The
+  chapter was not marked verified. After fresh pairing the preview showed 92,634 bytes
+  remaining. Pressed Home again. The client requested `bytes=196608-`, checked chapter 2
+  against the signed hash and removed the stage. Android logged no dropped notifications
+  during this run with throttled progress updates.
+- On Android 16, **Offline check** reported a 64,000-byte staged fixture. **Manage library
+  storage → Remove interrupted copies** removed it after confirmation. The two checked
+  books, an unverified chapter and the paused download were preserved.
+
+### Map and experiments
+
+- Used a 53,513,084-byte local Delhi fixture with three synthetic places on Android 14.
+  After denying GPS, manual browsing, saving and revisiting a pin, nearby hospital,
+  station and town results, and a 1.1 km straight-line measurement worked offline. With
+  permission, the emulator returned one fix outside India. Ark displayed its age and
+  accuracy, identified it as outside coverage and released the GPS listener. An injected
+  Delhi fix centred the map on the test coordinates with the specified ±8 m accuracy.
+  The previous pin was still present after the reading backup merge.
+- [Ask Ark](ASK-ARK.md) returned the expected first citation for 12/14 answerable host
+  fixtures and abstained on 6/6 unsupported questions. The [mesh lab](MESH-LAB.md) passed
+  eight host tests. Its delivery and range assumptions are simulated; it adds no transport
+  to Android.
+
+Physical checks still outstanding: hotspot creation and joining, camera scanning in real
+lighting, GPS reception, Hindi speech with an installed voice, removable storage, battery
+and sustained throughput. Android 8–12 hardware and fluent-reader review of the regional
+guides were not available for this run.
+
+## Android 3.0 signed release checks (15 Dec 2026)
+
+- All four signed APKs passed `apksigner` verification (v2 and v3) with the published
+  certificate. With Python 3.12 and `apksigcopier` 1.1.1, applying the signature from
+  each APK to the corresponding unsigned project build reproduced it byte for byte.
+  This was not a separate F-Droid rebuild. Native libraries in all four signed APKs
+  were uncompressed and 16 KiB aligned. The signed universal APK measured 206,230,734
+  bytes (206 MB rounded).
+- The signed Play bundle measured 68,612,303 bytes. Its JAR signature verified with
+  the same certificate. All 203 original entries matched the unsigned bundle; only
+  `META-INF/MANIFEST.MF`, `META-INF/ARK.SF` and `META-INF/ARK.RSA` were added.
+  `bundletool` 1.18.3 and the upload dry run confirmed `cc.esdy.ark` 3.0 (3000),
+  minSdk 26, targetSdk 36, no language splits and 431 characters of release notes.
+  The signed x86_64 APK and bundle requested the same 13 permissions. All six hardware
+  features were optional.
+- On a fresh Android 16 x86_64 emulator in airplane mode, installed the published
+  2.4 APK (2403), selected dark mode and paused Food and growing. After a restart,
+  installed the signed 3.0 APK (3003) over it. The app UID, first install time, dark
+  theme and **Paused by you** state were preserved. The 2.4 APK matched the public
+  release asset's SHA-256. The earlier debug upgrade covered existing books and
+  reading positions; this release-key upgrade started with a paused download.
+- After that update, **Reuse an Ark edition** imported the Python ZIM and chapter 1
+  of *Where There Is No Doctor* from a partial signed folder (5,396,037 bytes including
+  both manifest files). After restarting offline, **Ask Ark** opened `asyncio` in the
+  ZIM reader and `local traditions` at page 2 of 16 in the PDF. **Run full check**
+  verified both items. The queue still showed one paused download and no failures.
+- Moved both books to an Android virtual SD card. The event log recorded the start
+  and stop of `LibraryMoveService`. **Continue reading** reopened `asyncio` from
+  the card. After advancing to PDF page 3 and leaving the reader with Back, the page
+  survived an app restart and a move back to phone storage. Full checks passed on
+  both volumes and Food and growing stayed paused. This did not test a physical card.

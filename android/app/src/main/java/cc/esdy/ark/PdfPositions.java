@@ -15,6 +15,13 @@ final class PdfPositions {
         return start < 0 ? path : path.substring(start + 1);
     }
 
+    /** 2.4 keyed the last page by a sanitized entry name, without the archive. Claim it once. */
+    static void migrateAttachment(Map<String, Integer> pages, String key, String entry) {
+        String legacy = key.substring(0, key.lastIndexOf('/') + 1) + entry.replaceAll("[^A-Za-z0-9._-]", "_");
+        Integer page = pages.remove(legacy);
+        if (page != null) pages.putIfAbsent(key, page);
+    }
+
     static Map<String, Integer> read(Map<String, ?> saved, String packName) {
         Map<String, Integer> pages = new LinkedHashMap<>();
         Object recent = saved.get(RECENT);

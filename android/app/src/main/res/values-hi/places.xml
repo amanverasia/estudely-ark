@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="places_center_hint">जगह को घेरे में लाने के लिए टैप करें या नक्शा खींचें</string>
+    <string name="places_search">शहर, गाँव या सुविधाएँ खोजें</string>
+    <string name="places_loading">जगहें खोजी जा रही हैं…</string>
+    <string name="places_none">जगह नहीं मिली। नाम किसी और तरह से लिखकर देखें।</string>
+    <string name="places_search_error">जगहों की सूची नहीं पढ़ पाए। लाइब्रेरी में नक्शे की जाँच करें।</string>
+    <string name="places_map_error">नक्शा उपलब्ध नहीं है। लाइब्रेरी में भारत के नक्शे की जाँच करें।</string>
+    <string name="places_not_ready">नक्शा अभी तैयार नहीं है। लोड होने पर फिर कोशिश करें।</string>
+    <string name="places_pin">नक्शे पर पिन</string>
+    <string name="places_north">उत्तर दिशा ऊपर करें</string>
+    <string name="places_credits">नक्शे के स्रोत दिखाएँ या छिपाएँ</string>
+    <string name="places_scale_m">मी</string>
+    <string name="places_scale_km">किमी</string>
+    <string name="places_coordinates">%1$.5f, %2$.5f</string>
+    <string name="places_metres">%1$d मीटर</string>
+    <string name="places_km">%1$.1f किमी</string>
+
+    <string name="places_gps">GPS</string>
+    <string name="places_gps_title">एक बार मेरी जगह पता करें?</string>
+    <string name="places_gps_reason">सैटेलाइट GPS के लिए सटीक लोकेशन की अनुमति चाहिए। नक्शा खुला रहने तक Ark एक बार आपकी जगह पता करने के लिए ज़्यादा से ज़्यादा 90 सेकंड कोशिश करेगा। नीला पिन इसी डिवाइस पर रहेगा। जगह तभी सेव होगी जब आप ‘जगह सेव करें’ चुनेंगे।\n\nइंटरनेट की ज़रूरत नहीं है। आप लोकेशन की अनुमति दिए बिना भी जगहें खोज सकते हैं, सेव कर सकते हैं और दूरी माप सकते हैं।</string>
+    <string name="places_gps_use">GPS का इस्तेमाल करें</string>
+    <string name="places_gps_clear">GPS रोकें और पिछली लोकेशन हटाएँ</string>
+    <string name="places_gps_waiting">GPS का इंतज़ार है… खुले आसमान के नीचे कोशिश करें।</string>
+    <string name="places_gps_denied">GPS के लिए सटीक लोकेशन चाहिए। ऐप की सेटिंग में अनुमति दें या खुद नक्शे पर जगह चुनें।</string>
+    <string name="places_gps_missing">इस डिवाइस पर GPS उपलब्ध नहीं है। जगह खोजें या नक्शे पर टैप करें।</string>
+    <string name="places_gps_off">GPS बंद है। डिवाइस की सेटिंग में लोकेशन चालू करके फिर कोशिश करें।</string>
+    <string name="places_gps_no_fix">हाल की GPS लोकेशन नहीं मिली। बाहर जाकर कोशिश करें या नक्शे पर जगह खोजकर टैप करें।</string>
+    <string name="places_gps_fix">GPS · %1$s · ±%2$d मीटर\n%3$s</string>
+    <string name="places_gps_recent">%1$d सेकंड पहले</string>
+    <string name="places_gps_old">पुरानी लोकेशन · %1$d मिनट पहले</string>
+    <string name="places_gps_center">यह लोकेशन बीच में लाने के लिए टैप करें</string>
+    <string name="places_gps_outside">%1$s · भारत के नक्शे से बाहर</string>
+
+    <string name="places_save">जगह सेव करें</string>
+    <string name="places_private">नक्शे का केंद्र: %1$s\nसिर्फ़ इसी डिवाइस पर। जगहें न तो शेयर होती हैं, न ही इनका बैकअप बनता है।</string>
+    <string name="places_name">जगह का नाम</string>
+    <string name="places_invalid">इस जगह का नाम लिखें।</string>
+    <string name="places_duplicate">यह नाम पहले से सेव है। कोई और नाम चुनें।</string>
+    <string name="places_full">सेव की गई जगहों की सूची भर गई है। नई जगह सेव करने के लिए कोई जगह हटाएँ।</string>
+    <string name="places_added">जगह इस डिवाइस पर सेव हो गई।</string>
+    <string name="places_storage_error">सेव की गई जगहें पढ़ या बदल नहीं पाए। डिवाइस का स्टोरेज जाँचें।</string>
+    <string name="places_saved">सेव की गईं</string>
+    <string name="places_saved_title">सेव की गई जगहें</string>
+    <string name="places_empty">अभी कोई जगह सेव नहीं है। जगह को बीच के घेरे में लाकर ‘जगह सेव करें’ पर टैप करें।</string>
+    <string name="places_saved_hint">नक्शे पर फिर से देखने के लिए जगह पर टैप करें। दूरी नक्शे के केंद्र से सीधी रेखा में है।</string>
+    <string name="places_remove">“%1$s” हटाएँ?</string>
+    <string name="places_removed">जगह हटा दी गई।</string>
+    <string name="places_changed">यह जगह बदल गई है। ‘सेव की गईं’ खोलकर जाँचें।</string>
+    <string name="places_show">नक्शे पर %1$s दिखाएँ। %2$s</string>
+
+    <string name="places_measure">दूरी मापें</string>
+    <string name="places_end">यहाँ तक</string>
+    <string name="places_measure_hint">शुरुआत का निशान लग गया। दूसरी जगह को घेरे में लाएँ और ‘यहाँ तक’ पर टैप करें।</string>
+    <string name="places_measure_cancel">दूरी मापना रद्द करें</string>
+    <string name="places_distance">सीधी दूरी</string>
+    <string name="places_measurement">लगभग %1$s\n%2$s से\n%3$s तक\n\nयह यात्रा का रास्ता नहीं है।</string>
+    <string name="places_change_end">अंतिम बिंदु बदलें</string>
+
+    <string name="places_nearby">आस-पास</string>
+    <string name="places_coverage">बीच के घेरे से %2$d किमी के अंदर हर समूह की ज़्यादा से ज़्यादा %1$d जगहें। यह सीधी दूरी है, रास्ते की लंबाई नहीं।\n\nभारत · नवंबर 2026 के पैक में GeoNames और Protomaps के आँकड़े हैं। लोकेशन अनुमानित, अधूरी या पुरानी हो सकती हैं। खुलने के समय या सेवाओं की ताज़ा जानकारी उपलब्ध नहीं है।</string>
+    <string name="places_no_nearby">इस इलाके की कोई जगह सूची में नहीं मिली।</string>
+    <string name="places_result">%1$s · %2$s</string>
+    <string-array name="places_groups">
+        <item>अस्पताल</item>
+        <item>क्लिनिक और दवाखाने</item>
+        <item>रेलवे स्टेशन और बस अड्डे</item>
+        <item>कस्बे और प्रशासनिक केंद्र</item>
+        <item>गाँव और अन्य जगहें</item>
+        <item>हवाई अड्डे और हवाई पट्टियाँ</item>
+    </string-array>
+    <string-array name="places_kinds">
+        <item>अस्पताल</item>
+        <item>क्लिनिक</item>
+        <item>दवाखाना</item>
+        <item>रेलवे स्टेशन</item>
+        <item>रेलवे हॉल्ट</item>
+        <item>बस अड्डा</item>
+        <item>राजधानी</item>
+        <item>राज्य की राजधानी</item>
+        <item>ज़िला मुख्यालय</item>
+        <item>कस्बा</item>
+        <item>गाँव</item>
+        <item>इलाका</item>
+        <item>जगह</item>
+        <item>हवाई अड्डा</item>
+        <item>हवाई पट्टी</item>
+    </string-array>
+</resources>

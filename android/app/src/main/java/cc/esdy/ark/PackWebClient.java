@@ -26,8 +26,14 @@ import java.util.Map;
 public final class PackWebClient extends WebViewClient {
     public static final String HOST = "pack.ark.local";
     private final File root;
+    private final String mapLabels;
 
-    public PackWebClient(File root) { this.root = root; }
+    public PackWebClient(File root) { this(root, null); }
+
+    PackWebClient(File root, String mapLabels) {
+        this.root = root;
+        this.mapLabels = mapLabels;
+    }
 
     /**
      * Largest body sent for one Range request. A longer range gets a shorter 206 with an accurate Content-Range
@@ -65,13 +71,12 @@ public final class PackWebClient extends WebViewClient {
     }
 
     @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-        WebResourceResponse r = serve(req);
-        if (BuildConfig.DEBUG) android.util.Log.i("EstudelyArkWeb", r.getStatusCode() + " " + req.getUrl() + " " + req.getRequestHeaders().get("Range"));
-        return r;
+        // Even the requested tile ranges can reveal a location.
+        return serve(req);
     }
 
     private WebResourceResponse serve(WebResourceRequest req) {
-        if (!HOST.equals(req.getUrl().getHost())) return error(403, "Offline");
+        if (!"https".equals(req.getUrl().getScheme()) || !HOST.equals(req.getUrl().getHost())) return error(403, "Offline");
         String path = req.getUrl().getPath();
         if (path == null) return error(404, "Not found");
         File f = new File(root, path);
@@ -82,13 +87,21 @@ public final class PackWebClient extends WebViewClient {
             Map<String, String> h = new HashMap<>();
             h.put("Accept-Ranges", "bytes");
             h.put("Access-Control-Allow-Origin", "*");
+            h.put("Cache-Control", "no-store");
             long len = f.length();
             String range = null;
             for (Map.Entry<String, String> e : req.getRequestHeaders().entrySet()) if (e.getKey().equalsIgnoreCase("Range")) range = e.getValue();
             String q = req.getUrl().getQueryParameter("ark-range");
             if (q != null) range = q;
             if (type.equals("text/html")) {
+                if (mapLabels != null && !"/index.html".equals(path)) return error(403, "Offline");
                 String html = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                if (mapLabels != null) {
+                    h.put("Content-Security-Policy", "default-src 'self' blob: data:; connect-src 'self' blob: data:; "
+                            + "script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; "
+                            + "frame-src 'none'; base-uri 'none'; form-action 'none'");
+                    html = MapViewer.adapt(html, mapLabels);
+                }
                 int at = html.indexOf("<head>");
                 html = at < 0 ? RANGE_SHIM + html : html.substring(0, at + 6) + RANGE_SHIM + html.substring(at + 6);
                 return new WebResourceResponse(type, charset, 200, "OK", h, new ByteArrayInputStream(html.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -115,7 +128,7 @@ public final class PackWebClient extends WebViewClient {
     @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
         String path = req.getUrl().getPath();
         if (onHome != null && path != null && path.endsWith("/START-HERE.html")) { onHome.run(); return true; }
-        return !HOST.equals(req.getUrl().getHost());
+        return mapLabels != null || !HOST.equals(req.getUrl().getHost());
     }
 
     private static WebResourceResponse error(int code, String reason) {

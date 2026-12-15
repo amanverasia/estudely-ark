@@ -10,6 +10,27 @@ Estudely Ark for Android
 
 The app includes these libraries:
 
+ZXing Core 3.5.4: QR codes. Copyright ZXing authors, Apache License 2.0.
+  https://github.com/zxing/zxing (Apache licence text below).
+
+jsoup 1.24.1: parses offline archive pages for the shared browser reader.
+  Copyright (c) 2009-2026 Jonathan Hedley <https://jsoup.org/>
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+
 libkiwix and libzim (Kiwix / openZIM): read ZIM archives and search them.
   libkiwix: GPL-3.0-or-later. libzim: GPL-2.0-or-later.
   https://github.com/kiwix/libkiwix  https://github.com/openzim/libzim

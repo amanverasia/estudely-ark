@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edition_title">Ark संस्करण की फ़ाइलें दोबारा इस्तेमाल करें</string>
+    <string name="edition_summary">स्थानीय Ark फ़ोल्डर से मिलान करें और एक जैसी किताबें या नक्शा कॉपी करें।</string>
+    <string name="edition_intro">क्या आपके पास Ark का पुराना संस्करण या इस संस्करण की कुछ फ़ाइलें हैं? ऐसी किताबें और नक्शा खोजें जिन्हें फिर से डाउनलोड करने की ज़रूरत नहीं है। Ark दोनों फ़ाइल सूचियों के हस्ताक्षर जाँचता है और इसी ऐप का संस्करण रखता है।</string>
+    <string name="edition_pick_help">फ़ोन, USB ड्राइव या SD कार्ड पर वह फ़ोल्डर चुनें जिसमें MANIFEST.tsv और MANIFEST.tsv.sig हैं। Ark इस फ़ोल्डर से सिर्फ़ फ़ाइलें पढ़ता है।</string>
+    <string name="edition_pick">Ark का फ़ोल्डर चुनें</string>
+    <string name="edition_local">Android के फ़ाइल चयनकर्ता से इस डिवाइस, USB या SD कार्ड पर कोई फ़ोल्डर चुनें। यहाँ ऑनलाइन सेवाओं का इस्तेमाल नहीं हो सकता।</string>
+    <string name="edition_comparing">हस्ताक्षर जाँचे जा रहे हैं और एक जैसी फ़ाइलें खोजी जा रही हैं…</string>
+    <string name="edition_pair">स्रोत: %1$s · %2$s\nलक्ष्य: %3$s · %4$s</string>
+    <string name="edition_scope">दोनों हस्ताक्षर सही हैं। इन आँकड़ों में दोनों पूरी सूचियों की फ़ाइलें शामिल हैं, डेस्कटॉप की भी। मिलती हुई फ़ाइलों की सामग्री अभी जाँची जाएगी। बदली हुई या गायब फ़ाइलों की दूसरी कॉपी चाहिए।</string>
+    <string name="edition_same">उसी पथ पर एक जैसी फ़ाइलें</string>
+    <string name="edition_renamed">नए नाम से इस्तेमाल हो सकने वाली फ़ाइलें</string>
+    <string name="edition_missing">नई या ड्राइव से गायब</string>
+    <string name="edition_replaced">उसी पथ पर बदली हुई</string>
+    <string name="edition_retired">अब शामिल नहीं · ड्राइव पर रहेंगी</string>
+    <string name="edition_details">फ़ाइलों के बदलाव देखें</string>
+    <string name="edition_bytes">%1$s बाइट</string>
+    <string name="edition_amount">%1$s · %2$s</string>
+    <string name="edition_arrow">%1$s\n→ %2$s</string>
+    <string name="edition_choices">इस फ़ोन में जोड़ने के लिए फ़ाइलें चुनें</string>
+    <string name="edition_empty">इस फ़ोन के लिए नई फ़ाइलें नहीं मिलीं। सहेजी हुई किताबें यहाँ नहीं दिखतीं। नक्शे के लिए उसकी सभी फ़ाइलें ज़रूरी हैं।</string>
+    <string name="edition_all">सभी मिलती फ़ाइलें चुनें</string>
+    <string name="edition_clear">चयन हटाएँ</string>
+    <string name="edition_review">चयन जाँचें (%1$d) · %2$s</string>
+    <string name="edition_preparing">लाइब्रेरी की जगह जाँची जा रही है…</string>
+    <string name="edition_estimate">सूचियों समेत कॉपी करना है: %1$s\nलाइब्रेरी में पहले से: %2$s\nअस्थायी जगह में: %3$s\n\nअनुमानित अधिकतम अतिरिक्त जगह: %4$s (इसमें %5$s खाली रहेगी)\nउपलब्ध: %6$s</string>
+    <string name="edition_confirm">Ark सभी चुनी हुई फ़ाइलों और उनकी अस्थायी कॉपियों को जाँचकर एक साथ जोड़ेगा। मौजूदा फ़ाइलें अपनी जगह रहेंगी। कोई डाउनलोड शुरू नहीं होगा।</string>
+    <string name="edition_copy">जाँचकर जोड़ें</string>
+    <string name="edition_copying">एक जैसी फ़ाइलें कॉपी हो रही हैं…</string>
+    <string name="edition_verifying">फ़ाइलें दोबारा पढ़कर जाँची जा रही हैं…</string>
+    <string name="edition_finishing">चयन सहेजा जा रहा है…</string>
+    <string name="edition_done">जाँचकर जोड़ी गईं: %1$d</string>
+    <string name="edition_resume">कॉपी करते समय यह स्क्रीन खुली रखें। अगर काम रुक जाए तो वही फ़ोल्डर और फ़ाइलें फिर चुनें। Ark पूरी फ़ाइलें दोबारा जाँचता है और अधूरी फ़ाइल शुरू से कॉपी करता है।</string>
+    <string name="edition_busy">डाउनलोड और शेयर करना रोकें। लाइब्रेरी का काम पूरा होने दें और देख लें कि स्टोरेज उपलब्ध है। फिर कोशिश करें।</string>
+    <string name="edition_invalid">Ark की दोनों सूचियों की पुष्टि नहीं हो सकी। हस्ताक्षर वाली सूची का मूल फ़ोल्डर चुनें और देख लें कि ड्राइव जुड़ी है।</string>
+    <string name="edition_damaged">%1$s की कॉपी जाँच में सही नहीं निकली। ड्राइव जाँचें या हस्ताक्षर वाली दूसरी कॉपी आज़माएँ।</string>
+    <string name="edition_conflict">स्थानीय फ़ाइल बदल गई है या मेल नहीं खाती: %1$s। Ark ने इसे रखा है। अपना चयन दोबारा जाँचें या लाइब्रेरी की जाँच और मरम्मत करें।</string>
+    <string name="edition_low">कम फ़ाइलें चुनें या और जगह खाली करें। हटाए जा सकने वाले कार्ड पर हर फ़ाइल 4 GiB से छोटी होनी चाहिए।</string>
+    <string name="edition_failed">काम पूरा नहीं हो सका। दोनों जगहों का स्टोरेज जाँचकर फिर कोशिश करें। मौजूदा किताबें और मूल फ़ोल्डर सुरक्षित हैं।</string>
+    <string name="edition_discard">अस्थायी कॉपियाँ हटाएँ</string>
+    <string name="edition_discard_help">इस संस्करण की अधूरी कॉपियाँ हटाएँ? इन्हें फिर से कॉपी करना होगा। लाइब्रेरी में पहले से मौजूद किताबें और मूल फ़ोल्डर बने रहेंगे।</string>
+    <string name="edition_discarded">अस्थायी कॉपियाँ हटा दी गईं</string>
+    <string name="edition_names">किताबों के बदले नाम</string>
+    <string name="edition_hint_detail">अगर कॉपी की गई किताब की सामग्री वही है और उसका सिर्फ़ एक नया पथ है, तो पुराने और नए पथ यहाँ दिखेंगे। वही पेज या लेख खोलें। बुकमार्क और नोट अपने मूल पथ पर ही रहेंगे।</string>
+    <string name="edition_hint_error">किताबें सहेजी गईं, लेकिन नाम के बदलावों की सूची नहीं सहेजी जा सकी।</string>
+</resources>

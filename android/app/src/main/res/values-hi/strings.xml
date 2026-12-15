@@ -3,7 +3,7 @@
     <string name="app_name">Estudely Ark</string>
     <string name="downloads">डाउनलोड</string>
     <string name="download_progress">%1$s के डाउनलोड की प्रगति</string>
-    <string name="import_progress">विषय इम्पोर्ट करने की प्रगति</string>
+    <string name="import_progress">इम्पोर्ट की प्रगति</string>
     <string name="move_progress">लाइब्रेरी के स्थानांतरण की प्रगति</string>
     <string name="move_to">लाइब्रेरी को %1$s में ले जाएँ</string>
     <string name="pause">रोकें</string>
@@ -33,12 +33,12 @@
     <string name="clear_confirm">सिर्फ़ यह जानकारी मिटेगी कि आप कहाँ तक पढ़ चुके हैं। डाउनलोड की हुई फ़ाइलें फ़ोन पर रहेंगी।</string>
     <string name="clear">मिटाएँ</string>
     <string name="cleared">पढ़ने की जगहों का रिकॉर्ड मिट गया।</string>
-    <string name="remove_several">एक साथ कई विषय हटाएँ</string>
-    <string name="remove_confirm">इस फ़ोन से ये विषय हटाएँ?</string>
+    <string name="remove_several">एक साथ कई आइटम हटाएँ</string>
+    <string name="remove_confirm">इस फ़ोन से ये आइटम हटाएँ?</string>
     <string name="remove_some_failed">%2$s में से %1$d हटे। स्टोरेज जाँचकर फिर कोशिश करें।</string>
     <plurals name="remove_summary">
-        <item quantity="one">%1$d विषय हटाया गया।</item>
-        <item quantity="other">%1$d विषय हटाए गए।</item>
+        <item quantity="one">%1$d आइटम हटाया गया।</item>
+        <item quantity="other">%1$d आइटम हटाए गए।</item>
     </plurals>
     <string name="remove">हटाएँ</string>
     <string name="keep">रखें</string>
@@ -59,7 +59,6 @@
 
     <string name="back">वापस</string>
     <string name="to_library">लाइब्रेरी में वापस जाएँ</string>
-    <string name="to_subject">विषय पर वापस जाएँ</string>
     <string name="previous_page">पिछला पेज</string>
     <string name="next_page">अगला पेज</string>
     <string name="zoom_in">बड़ा करें</string>
@@ -70,15 +69,28 @@
     <string name="opening">आपकी लाइब्रेरी खुल रही है…</string>
     <string name="bookshelf">आपकी किताबें</string>
     <string name="welcome">सीखने के लिए अपनी जगह</string>
-    <string name="welcome_detail">कोई विषय चुनें, उसे एक बार डाउनलोड करें और फिर बिना इंटरनेट के पढ़ें।</string>
+    <string name="welcome_detail">कोई किताब या पूरा विषय चुनें। एक बार डाउनलोड करें और फिर बिना इंटरनेट के पढ़ें।</string>
+    <string name="individual_section">सेव की गई किताबें</string>
+    <string name="all_saved_books">सभी देखें</string>
+    <string name="complete_subject">पूरे विषय के लिए %1$s और</string>
+    <string name="upgrade_subject">पूरा विषय डाउनलोड करें?</string>
+    <string name="upgrade_subject_detail">चुने गए विषयों की किताबें अब एक साथ डाउनलोड होंगी। इनमें रोकी गई किताबें भी शामिल हैं। पहले से सेव की गई किताबें आप इस दौरान भी पढ़ सकते हैं।</string>
+    <plurals name="individual_books">
+        <item quantity="one">%1$d किताब</item>
+        <item quantity="other">%1$d किताबें</item>
+    </plurals>
+    <plurals name="download_items">
+        <item quantity="one">%1$d आइटम</item>
+        <item quantity="other">%1$d आइटम</item>
+    </plurals>
     <string name="first_subject">पहला विषय चुनें</string>
     <string name="import_drive">USB या SD कार्ड से इम्पोर्ट करें</string>
     <string name="ready_section">पढ़ने के लिए तैयार</string>
     <string name="all_subjects">सभी विषय</string>
     <string name="browse_subjects">सभी विषय देखें</string>
     <string name="next_subject">अगला विषय खोजें</string>
-    <string name="offline_note">सेव किए हुए विषय बिना इंटरनेट के भी पढ़ सकते हैं।</string>
-    <string name="search_saved">सभी सेव किए हुए विषयों में खोजें</string>
+    <string name="offline_note">सेव की हुई लाइब्रेरी बिना इंटरनेट के भी इस्तेमाल कर सकते हैं।</string>
+    <string name="search_saved">सेव किए हुए संग्रहों में खोजें</string>
     <string name="continue_reading">आगे पढ़ें</string>
     <string name="view_downloads">डाउनलोड देखें</string>
     <string name="explore">और विषय देखें</string>
@@ -124,7 +136,7 @@
     <string name="space_error">पर्याप्त जगह नहीं है</string>
     <string name="ok">ठीक है</string>
     <string name="cancel">रद्द करें</string>
-    <string name="add_error">विषय डाउनलोड में नहीं जुड़ पाए। फिर कोशिश करें।</string>
+    <string name="add_error">ये डाउनलोड नहीं जुड़ पाए। फिर कोशिश करें।</string>
     <string name="move_finishing">अधूरा स्थानांतरण पूरा हो रहा है</string>
     <string name="move_running">लाइब्रेरी का स्थान बदल रहा है</string>
     <string name="move_attention">लाइब्रेरी का स्थान बदलने में मदद चाहिए</string>
@@ -144,12 +156,12 @@
     <string name="not_downloaded">अभी डाउनलोड नहीं हुआ</string>
     <string name="backup_error">बैकअप उपलब्ध नहीं है। लाइब्रेरी की दूसरी कॉपियाँ खोजी जा रही हैं।</string>
     <string name="download_stopped">डाउनलोड रुक गया। फिर कोशिश करने के लिए फिर शुरू करें पर टैप करें।</string>
-    <string name="verify_failed">एक विषय की पुष्टि नहीं हुई। जाँच के लिए उसे फिर डाउनलोड करें।</string>
+    <string name="verify_failed">एक डाउनलोड की पुष्टि नहीं हुई। जाँच के लिए उसे फिर डाउनलोड करें।</string>
     <string name="subject_busy">इस विषय का डाउनलोड या जाँच अभी चल रही है।</string>
     <string name="move_recovering">अधूरा स्थानांतरण पूरा हो रहा है…</string>
     <string name="move_in_progress">आपकी लाइब्रेरी का स्थान बदल रहा है…</string>
     <string name="move_pending">स्टोरेज जुड़ा रहने दें। स्थानांतरण के बाद पढ़ना, डाउनलोड और शेयर करना फिर शुरू होंगे।</string>
-    <string name="move_missing">पढ़ने या डाउनलोड करने के लिए कार्ड फिर लगाएँ। सेव किए हुए विषय हटाए या बदले नहीं गए हैं।</string>
+    <string name="move_missing">पढ़ने या डाउनलोड करने के लिए कार्ड फिर लगाएँ। सेव की गई किताबें और विषय हटाए या बदले नहीं गए हैं।</string>
     <string name="importing">ड्राइव से इम्पोर्ट हो रहा है</string>
     <string name="cancel_import">इम्पोर्ट रद्द करें</string>
     <string name="settings_intro">डाउनलोड और शेयर करने के विकल्प आप तय करते हैं।</string>
@@ -167,7 +179,7 @@
     <string name="storage_location">स्टोरेज की जगह</string>
     <string name="view_move">स्थानांतरण की प्रगति देखें</string>
     <string name="choose_storage">स्टोरेज चुनें या लाइब्रेरी का स्थान बदलें</string>
-    <string name="recheck_detail">फ़ोन का डेटा कॉपी करने के बाद या किसी गड़बड़ी की आशंका पर सभी सेव किए हुए विषयों को हस्ताक्षर वाली फ़ाइल सूची से फिर मिलाएँ।</string>
+    <string name="recheck_detail">फ़ोन का डेटा कॉपी करने के बाद या किसी गड़बड़ी की आशंका पर सेव की हुई सभी किताबों और विषयों को हस्ताक्षर वाली फ़ाइल सूची से फिर मिलाएँ।</string>
     <string name="recheck">लाइब्रेरी फिर जाँचें</string>
     <string name="check_running">लाइब्रेरी की जाँच अभी चल रही है।</string>
     <string name="import_wait">इम्पोर्ट पूरा होने दें।</string>
@@ -175,21 +187,21 @@
     <string name="from_drive">ड्राइव से इम्पोर्ट करें</string>
     <string name="drive_detail">USB ड्राइव या SD कार्ड पर मौजूद हस्ताक्षरित Estudely Ark पैक से विषय कॉपी करें। ड्राइव में कोई बदलाव नहीं होगा।</string>
     <string name="share_phone">दूसरे फ़ोन से शेयर करें</string>
-    <string name="share_phone_detail">उसी वाई-फ़ाई पर दूसरे फ़ोन में सेव किए हुए विषय कॉपी करें या लैपटॉप पर डाउनलोड करें। डेटा आपके नेटवर्क के अंदर ही रहता है।</string>
+    <string name="share_phone_detail">चुनी हुई किताबें वाई-फ़ाई या स्थानीय हॉटस्पॉट पर शेयर करें। पास के लोग उन्हें Ark से कॉपी कर सकते हैं या ब्राउज़र में पढ़ सकते हैं।</string>
     <string name="sharing_live">शेयर करना चालू है · देखें या रोकें</string>
     <string name="copy_phone">दूसरे फ़ोन से कॉपी करें</string>
     <string name="about">Estudely Ark के बारे में</string>
-    <string name="privacy_note">कोई खाता, विज्ञापन या ऐनालिटिक्स नहीं है। लाइब्रेरी आपके फ़ोन पर रहती है। डाउनलोड या शेयर करते समय BitTorrent पीयर आपका IP पता देख सकते हैं।</string>
+    <string name="privacy_note">कोई खाता, विज्ञापन या ऐनालिटिक्स नहीं है। बैकअप एक्सपोर्ट करने तक पढ़ने का निजी डेटा यहीं रहता है। यह किताबों के साथ शेयर नहीं होता। डाउनलोड या शेयर करते समय BitTorrent पीयर आपका IP पता देख सकते हैं।</string>
     <string name="diagnostics">समस्या की जानकारी</string>
     <string name="latest_message">डाउनलोड का आखिरी संदेश</string>
     <string name="operation_wait">लाइब्रेरी का मौजूदा काम पूरा होने दें।</string>
     <string name="check_started">लाइब्रेरी की जाँच हो रही है। इसमें कुछ मिनट लग सकते हैं।</string>
     <string name="check_error">लाइब्रेरी की जाँच पूरी नहीं हुई।</string>
     <string name="check_ok">सब ठीक है</string>
-    <string name="repair_needed">कुछ विषयों को ठीक करना होगा</string>
+    <string name="repair_needed">कुछ डाउनलोड ठीक करने होंगे</string>
     <string name="storage_error">लाइब्रेरी का स्टोरेज नहीं जाँच पाए। फिर कोशिश करें।</string>
-    <string name="remove_empty">हटाने के लिए कोई डाउनलोड किया हुआ विषय नहीं है।</string>
-    <string name="remove_hint">विषय हटाने से पहले डाउनलोड और शेयर करना रोकें। हटाए हुए विषय बाद में फिर डाउनलोड कर सकते हैं।</string>
+    <string name="remove_empty">हटाने के लिए कोई डाउनलोड नहीं है।</string>
+    <string name="remove_hint">हटाने से पहले डाउनलोड और शेयर करना रोकें। पूरा विषय डाउनलोड होने से पहले उसे रद्द करने पर अलग से सेव की गई किताबें नहीं हटेंगी।</string>
     <string name="storage">लाइब्रेरी का स्टोरेज</string>
     <string name="finishing_detail">अधूरा स्थानांतरण पूरा हो रहा है। मौजूदा स्टोरेज जुड़ा रहने दें।</string>
     <string name="location_error">स्टोरेज की जगहें नहीं जाँच पाए। फिर कोशिश करें।</string>
@@ -208,7 +220,7 @@
     <string name="cancelling">सुरक्षित ढंग से रद्द हो रहा है…</string>
     <string name="preparing">तैयारी हो रही है</string>
     <string name="move_not_started">स्थानांतरण शुरू नहीं हुआ। फिर कोशिश करें।</string>
-    <string name="remove_error">विषय हटा नहीं पाए। डाउनलोड और शेयर करना रोककर फिर कोशिश करें।</string>
+    <string name="remove_error">आइटम हटा नहीं पाए। डाउनलोड और शेयर करना रोककर फिर कोशिश करें।</string>
     <string name="stop_before_import">इम्पोर्ट करने से पहले शेयर करना रोकें।</string>
     <string name="already_importing">इम्पोर्ट पहले से चल रहा है।</string>
     <string name="cloud_folder">यह फ़ोल्डर क्लाउड पर है। इसकी फ़ाइलें नेटवर्क से पढ़ी जाएँगी।</string>
@@ -223,19 +235,19 @@
     <string name="status_present">इस फ़ोन पर है, अभी जाँचा नहीं गया</string>
     <string name="status_saved">पहले से सेव है</string>
     <string name="status_missing">ड्राइव पर नहीं है</string>
-    <string name="other_phone">दूसरे फ़ोन</string>
     <string name="this_drive">इस ड्राइव</string>
     <string name="nothing_import">इम्पोर्ट करने के लिए कुछ नहीं है</string>
     <string name="select_new">सभी नए विषय चुनें</string>
     <string name="import_action">इम्पोर्ट करें</string>
     <string name="select_subject">कम से कम एक विषय चुनें।</string>
     <string name="wait_others">लाइब्रेरी के बाकी काम पूरे होने दें।</string>
-    <string name="save_first">पहले कोई विषय सेव करें।</string>
-    <string name="sharing_note">सिर्फ़ सेव किए हुए विषय शेयर होंगे और सिर्फ़ तब तक जब तक यह चालू है।</string>
+    <string name="save_first">पहले किताब या विषय सेव करें। कई हिस्सों में इंस्टॉल हुए ऐप को एक APK की तरह शेयर नहीं कर सकते।</string>
+    <string name="sharing_note">पूरा विषय या सिर्फ़ कुछ किताबें चुनें। इस नेटवर्क पर कोड या ब्राउज़र लिंक वाला कोई भी व्यक्ति इन्हें पढ़ और कॉपी कर सकता है। नोट निजी रहेंगे।</string>
+    <string name="share_apk_only">सिर्फ़ ऐप शेयर करने के लिए कुछ न चुनें।</string>
     <string name="start_sharing">शेयर करना शुरू करें</string>
     <string name="sharing_library">आपकी लाइब्रेरी शेयर हो रही है</string>
     <string name="stop_sharing">शेयर करना रोकें</string>
-    <string name="sharing_stopped">शेयर करना रुक गया। देखें कि वाई-फ़ाई चालू है और कोई विषय सेव है।</string>
+    <string name="sharing_stopped">शेयर करना रुक गया। दोबारा शेयर करने के लिए नया सत्र शुरू करें।</string>
     <string name="sharing_starting">शेयर करना शुरू हो रहा है…</string>
     <string name="no_wifi">वाई-फ़ाई नहीं मिला। दोनों फ़ोन एक ही वाई-फ़ाई से जोड़ें या इस फ़ोन का हॉटस्पॉट चालू करके दूसरे फ़ोन से जुड़ें।</string>
     <string name="stop_phone">पहले इस फ़ोन पर शेयर करना रोकें।</string>
@@ -257,11 +269,11 @@
     <string name="import_done">इम्पोर्ट पूरा हुआ</string>
     <string name="search_library">लाइब्रेरी में खोजें</string>
     <string name="search">खोजें</string>
-    <string name="search_loading">सेव किए हुए विषय खोजे जा रहे हैं…</string>
-    <string name="search_empty">खोजने के लिए पहले कोई विषय डाउनलोड करें।</string>
-    <string name="search_prompt">सभी सेव किए हुए विषयों में खोजने के लिए कोई शब्द लिखें।</string>
-    <string name="search_error">सेव किए हुए विषयों में खोज नहीं हो पाई। फिर कोशिश करें।</string>
-    <string name="search_stopped">खोज रुक गई। सभी सेव किए हुए विषयों में खोजने के लिए फिर कोशिश करें।</string>
+    <string name="search_loading">सेव किए हुए संग्रह खोजे जा रहे हैं…</string>
+    <string name="search_empty">लेखों में खोजने के लिए पहले कोई संग्रह डाउनलोड करें। किताबों के नाम सूची में खोज सकते हैं।</string>
+    <string name="search_prompt">सेव किए हुए संग्रहों में खोजने के लिए कोई शब्द लिखें।</string>
+    <string name="search_error">सेव किए हुए संग्रहों में खोज नहीं हो पाई। फिर कोशिश करें।</string>
+    <string name="search_stopped">खोज रुक गई। सेव किए हुए संग्रहों में खोजने के लिए फिर कोशिश करें।</string>
     <string name="check_first">पढ़ने से पहले इस विषय को डाउनलोड और जाँच लें</string>
     <string name="return_subjects">इन फ़ाइलों को डाउनलोड करने के लिए विषयों पर वापस जाएँ। खोलने से पहले लाइब्रेरी हर फ़ाइल जाँचती है।</string>
     <string name="finding_books">आपकी किताबें खोजी जा रही हैं…</string>
@@ -369,16 +381,16 @@
         <item quantity="other">%1$d नतीजे</item>
     </plurals>
     <plurals name="checked_subjects">
-        <item quantity="one">हस्ताक्षरित फ़ाइल सूची से %1$d विषय मिलाया गया। सब ठीक है।</item>
-        <item quantity="other">हस्ताक्षरित फ़ाइल सूची से %1$d विषय मिलाए गए। सब ठीक है।</item>
+        <item quantity="one">हस्ताक्षरित फ़ाइल सूची से %1$d आइटम मिलाया गया। सब ठीक है।</item>
+        <item quantity="other">हस्ताक्षरित फ़ाइल सूची से %1$d आइटम मिलाए गए। सब ठीक है।</item>
     </plurals>
     <plurals name="damaged_subjects">
-        <item quantity="one">%1$d विषय में फ़ाइलें खराब हैं या नहीं मिलीं। डाउनलोड खोलें और फिर शुरू करें पर टैप करें। सिर्फ़ खराब या अधूरे हिस्से फिर डाउनलोड होंगे।</item>
-        <item quantity="other">%1$d विषयों में फ़ाइलें खराब हैं या नहीं मिलीं। डाउनलोड खोलें और फिर शुरू करें पर टैप करें। सिर्फ़ खराब या अधूरे हिस्से फिर डाउनलोड होंगे।</item>
+        <item quantity="one">%1$d आइटम में फ़ाइलें खराब हैं या नहीं मिलीं। डाउनलोड खोलें और फिर शुरू करें पर टैप करें। सिर्फ़ खराब या अधूरे हिस्से फिर डाउनलोड होंगे।</item>
+        <item quantity="other">%1$d आइटम में फ़ाइलें खराब हैं या नहीं मिलीं। डाउनलोड खोलें और फिर शुरू करें पर टैप करें। सिर्फ़ खराब या अधूरे हिस्से फिर डाउनलोड होंगे।</item>
     </plurals>
     <plurals name="imported">
-        <item quantity="one">%1$d विषय इम्पोर्ट हुआ</item>
-        <item quantity="other">%1$d विषय इम्पोर्ट हुए</item>
+        <item quantity="one">%1$d आइटम इम्पोर्ट हुआ</item>
+        <item quantity="other">%1$d आइटम इम्पोर्ट हुए</item>
     </plurals>
     <plurals name="days_left">
         <item quantity="one">%1$d दिन</item>
@@ -409,7 +421,7 @@
     <string name="archive_source">Internet Archive से · %1$s</string>
     <string name="minutes_left">%1$d मिनट</string>
     <string name="hours_left">%1$d घंटे %2$d मिनट</string>
-    <string name="download_space">इन विषयों के लिए %1$s और चाहिए लेकिन फ़ोन पर %2$s उपलब्ध है। कम विषय चुनें या कोई सेव किया हुआ विषय हटाएँ।</string>
+    <string name="download_space">इन डाउनलोड के लिए %1$s और चाहिए लेकिन फ़ोन पर %2$s उपलब्ध है। कम आइटम चुनें या कोई सेव किया हुआ आइटम हटाएँ।</string>
     <string name="downloaded_size">%1$s डाउनलोड हुआ</string>
     <string name="subject_open">%1$s, विषय खोलें</string>
     <string name="percent_downloaded">%1$d प्रतिशत डाउनलोड हुआ</string>
@@ -417,6 +429,9 @@
     <string name="sheet_close">%1$s बंद करें</string>
     <string name="size_verified">%1$s · जाँचा गया</string>
     <string name="size_partial">%1$s · अधूरा डाउनलोड</string>
+    <string name="size_upgrade">%1$s · इसमें पहले से सेव की गई किताबें शामिल हैं</string>
+    <string name="cancel_upgrade">%1$s का पूरा डाउनलोड रद्द करें और सेव की गई किताबें रखें</string>
+    <string name="cancel_download">डाउनलोड रद्द करें</string>
     <string name="remove_subject">इस फ़ोन से %1$s हटाएँ</string>
     <string name="in_use">इस्तेमाल में है</string>
     <string name="move_question">लाइब्रेरी को %1$s में ले जाएँ?</string>
@@ -426,10 +441,7 @@
     <string name="copy_size">%1$s कॉपी करना है</string>
     <string name="free_size">%1$s खाली</string>
     <string name="from_source">%1$s से इम्पोर्ट करें</string>
-    <string name="import_space">इन विषयों के लिए %1$s चाहिए लेकिन फ़ोन पर %2$s उपलब्ध है। कम विषय चुनें या कुछ जगह खाली करें।</string>
-    <string name="address">पता: %1$s (%2$s)</string>
-    <string name="address_alt">या %1$s (%2$s)</string>
-    <string name="pair_instructions">दूसरे फ़ोन पर ‘दूसरे फ़ोन से कॉपी करें’ चुनें और यह कोड डालें:\n\n%1$s\n\n%2$s\n\nइस वाई-फ़ाई पर जिसके पास कोड है वह शेयर किए हुए विषय कॉपी कर सकता है।</string>
+    <string name="import_space">इसके लिए %1$s चाहिए लेकिन फ़ोन पर %2$s उपलब्ध है। कम आइटम चुनें या कुछ जगह खाली करें।</string>
     <string name="code_from">%1$s से मिला कोड</string>
     <string name="wrong_code">गलत कोड</string>
     <string name="pairing_stopped">कई बार गलत कोड डालने के कारण शेयर करना बंद हो गया है।</string>
@@ -457,7 +469,7 @@
     <string name="vpn_wait">बिना डेटा सीमा वाले कनेक्शन का इंतज़ार है · VPN सेटिंग जाँचें</string>
     <string name="wifi_wait">बिना डेटा सीमा वाले वाई-फ़ाई का इंतज़ार है</string>
     <string name="check_subject">%1$s की जाँच जारी है</string>
-    <string name="download_note">डाउनलोड: %2$.1f GB में से %1$d%% · %3$s · %4$s</string>
+    <string name="download_note">डाउनलोड: %2$s में से %1$d%% · %3$s · %4$s</string>
     <string name="internet_archive">Internet Archive</string>
     <string name="copy_subject">%1$s कॉपी हो रहा है…</string>
     <string name="copy_file">%1$s कॉपी हो रहा है (%2$d%%)</string>

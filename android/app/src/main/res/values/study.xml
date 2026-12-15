@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="study">Study</string>
+    <string name="study_add">New card</string>
+    <string name="study_make">Make a study card</string>
+    <string name="study_settings">Study settings</string>
+    <string name="study_choose">Choose a bookmark</string>
+    <string name="study_empty">Make your first flashcard</string>
+    <string name="study_intro">Choose a saved article or PDF page, then write a question and answer. You can practice offline even if you remove the book or bookmark.</string>
+    <string name="study_private">Cards stay on this device, separate from your bookmarks. Removing the bookmark does not delete the card.</string>
+    <string name="study_source">Open source: %1$s</string>
+    <string name="study_source_hint">Open the source for a hint</string>
+    <string name="study_question">Question</string>
+    <string name="study_answer">Answer</string>
+    <string name="study_use_saved">Use a saved note or highlight</string>
+    <string name="study_replace_answer">Replace the answer with…</string>
+    <string name="study_text_hint">Up to %1$d characters</string>
+    <string name="study_text_required">Enter up to %1$d characters. This field cannot be blank.</string>
+    <string name="study_edit">Edit card</string>
+    <string name="study_edit_label">Edit card: %1$s, %2$s</string>
+    <string name="study_saved">Card saved</string>
+    <string name="study_delete">Delete card</string>
+    <string name="study_delete_hint">Delete this card and its progress? The bookmark will stay as it is.</string>
+    <string name="study_discard">Discard changes</string>
+    <string name="study_discard_hint">Leave without saving your changes to this card?</string>
+    <string name="study_reset">Reset progress</string>
+    <string name="study_reset_hint">Clear review dates, quiz scores and daily progress? All cards will be due again. Your cards and goal will stay.</string>
+    <string name="study_delete_all">Delete study data</string>
+    <string name="study_delete_all_hint">Permanently delete all cards, progress and your daily goal from this device? This keeps your bookmarks, notes and highlights.</string>
+    <string name="study_damaged">Study data could not be read. Restore a backup or delete the study data on this device to start again.</string>
+    <string name="study_full">There is no more room for this card. Shorten the text or delete a card first.</string>
+    <string name="study_changed">Study data changed elsewhere. Open Study again to see the latest cards.</string>
+    <string name="study_goal">Daily goal</string>
+    <string name="study_goal_hint">How many cards would you like to practice each day? A card counts once per day, in a review or quiz. Enter 0 to turn off the goal, or up to %1$d.</string>
+    <string name="study_goal_range">Enter a number from 0 to %1$d.</string>
+    <string name="study_progress">Today: %1$d of %2$d cards</string>
+    <string name="study_stats">Reviews: %1$d · Quiz answers correct: %2$d/%3$d</string>
+    <string name="study_new">New · Due now</string>
+    <string name="study_due_now">Due now</string>
+    <string name="study_next_review">Review on %1$s</string>
+    <string name="study_caught_up">No reviews due. Try a quiz anytime.</string>
+    <string name="study_round_hint">Up to %1$d cards per round. Quizzes pick from all cards and keep your review dates.</string>
+    <string name="study_quiz">Quick quiz</string>
+    <string name="study_review">Review cards</string>
+    <string name="study_position">Card %1$d of %2$d</string>
+    <string name="study_response">Your answer</string>
+    <string name="study_matching">Type the saved answer. Capitalization and extra spaces do not matter.</string>
+    <string name="study_check">Check answer</string>
+    <string name="study_correct">Correct</string>
+    <string name="study_incorrect">Different from the saved answer</string>
+    <string name="study_your_answer">Your answer: %1$s</string>
+    <string name="study_reveal">Show answer</string>
+    <string name="study_again">Try again · Keep due</string>
+    <string name="study_complete">Round complete</string>
+    <string name="study_result">%1$d of %2$d correct</string>
+    <string name="study_recalled">%1$d of %2$d remembered</string>
+    <string name="study_return">Back to study</string>
+    <string name="study_quiz_again">Take another quiz</string>
+    <plurals name="study_today">
+        <item quantity="one">%1$d card practiced today</item>
+        <item quantity="other">%1$d cards practiced today</item>
+    </plurals>
+    <plurals name="study_cards">
+        <item quantity="one">%1$d card · Tap to edit</item>
+        <item quantity="other">%1$d cards · Tap to edit</item>
+    </plurals>
+    <plurals name="study_due">
+        <item quantity="one">Review %1$d due card</item>
+        <item quantity="other">Review %1$d due cards</item>
+    </plurals>
+    <plurals name="study_remembered">
+        <item quantity="one">Got it · Review in %1$d day</item>
+        <item quantity="other">Got it · Review in %1$d days</item>
+    </plurals>
+</resources>

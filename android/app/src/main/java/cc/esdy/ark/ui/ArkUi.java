@@ -236,6 +236,7 @@ public final class ArkUi {
     }
 
     public String iconName(ModuleCatalog.Module module) {
+        if (module.isBook()) return module.id.endsWith(".pdf") ? "pdf" : "book";
         String id = module.id.toLowerCase(java.util.Locale.ROOT);
         if (id.contains("food")) return "leaf";
         if (id.contains("computing")) return "code";
@@ -247,6 +248,7 @@ public final class ArkUi {
     }
 
     public String shortTitle(ModuleCatalog.Module module) {
+        if (module.isBook()) return module.title(context);
         String id = module.id.toLowerCase(java.util.Locale.ROOT);
         if (id.contains("food")) return context.getString(R.string.short_food);
         if (id.contains("computing")) return context.getString(R.string.short_computing);
@@ -457,6 +459,9 @@ public final class ArkUi {
     private static void drawGlyph(Canvas c, Paint p, String name) {
         Path path = new Path();
         switch (name) {
+            case "bookmark": line(c,p,5,3,19,3,19,21,12,16,5,21,5,3); return;
+            case "edit":
+                line(c,p,3,21,4,16,17,3,21,7,8,20,3,21); line(c,p,14,6,18,10); return;
             case "outline":
                 for (int y = 6; y <= 18; y += 6) { line(c,p,4,y,5,y); line(c,p,9,y,20,y); }
                 return;

@@ -1,37 +1,42 @@
 package cc.esdy.ark;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Imports an existing signed Estudely Ark pack from a USB drive, SD card or any folder Android can read.
+ * Imports a signed Estudely Ark pack from a drive or a nearby phone.
  *
  * <p>The manifest and its signature are read once into memory and the signature is checked against the key
  * built into the app ({@link SshSig#releaseKey()}); the folder's own {@code KEYS/} is never trusted. The signed
  * list must describe exactly this app's pack (same paths, same sizes as the bundled torrent). Nothing on the
  * source is ever written or deleted, and every destination file is written as {@code .part}, hashed, synced,
- * read back, hashed again and only then renamed into place. There is no journal: a crash leaves at most
- * disposable {@code .part} files, and the next import re-hashes complete files and adopts them.
+ * read back, hashed again and only then renamed into place. An interrupted phone copy can reuse a
+ * prefix bound to the same signed entry, even after re-pairing with a different phone.
  *
  * <p>Pure Java on purpose (no Android types) so the whole flow is unit-testable with a file-backed
  * {@link Source}.
@@ -71,28 +76,49 @@ final class PackImport {
         }
 
         List<Entry> filesFor(ModuleCatalog.Module m) {
+            if (m.isBook()) {
+                Entry book = entries.get(m.id);
+                return book == null ? java.util.Collections.emptyList() : java.util.Collections.singletonList(book);
+            }
             return subjects.getOrDefault(m.folder, java.util.Collections.emptyList());
         }
     }
 
     enum Status { NEW, PARTIAL, PRESENT, ALREADY_SAVED, MISSING_ON_SOURCE }
 
-    /** What importing one subject would do, computed before anything is written. */
+    /** A subject or one independent book. Present files are size-only estimates until copy re-hashes them. */
     static final class SubjectPlan {
         final ModuleCatalog.Module module;
         final List<Entry> files = new ArrayList<>();
         Status status = Status.NEW;
-        long sourceBytes, missingBytes;
+        long sourceBytes, missingBytes, partialBytes;
         int presentFiles;
 
         SubjectPlan(ModuleCatalog.Module module) {
             this.module = module;
         }
+
+        private void add(Entry e, boolean present, long partial) {
+            files.add(e);
+            sourceBytes += e.bytes;
+            if (present) presentFiles++;
+            else {
+                partialBytes += partial;
+                missingBytes += e.bytes - partial;
+            }
+        }
+
+        private void classify(Set<String> verified) {
+            if (presentFiles == files.size()) {
+                status = verified.contains(module.id) || verified.contains(module.folder)
+                        ? Status.ALREADY_SAVED : Status.PRESENT;
+            } else if (presentFiles > 0 || partialBytes > 0) status = Status.PARTIAL;
+        }
     }
 
     static final class Summary {
         int imported, alreadySaved, failed;
-        boolean cancelled;
+        boolean cancelled, lowStorage;
         long bytes;
     }
 
@@ -119,7 +145,11 @@ final class PackImport {
 
         void file(String id, String rel, long done, long total);
 
+        /** Explicit user cancellation discards the partials of this selection. */
         boolean cancelled();
+
+        /** A system time limit or other involuntary interruption retains them. */
+        default boolean interrupted() { return false; }
     }
 
     /** A source file whose bytes did not match the signed SHA-256. */
@@ -228,37 +258,77 @@ final class PackImport {
 
     // ---- planning ----
 
-    /** Groups the manifest by catalogue subject and checks what is already on this phone. */
+    /**
+     * Drives offer whole subjects. A phone offers every complete shared subject and, immediately
+     * after it, each available ZIM/PDF. A partial share offers only the available books. The
+     * untrusted list can narrow the signed catalogue but cannot introduce a book or split a map.
+     */
     static List<SubjectPlan> plan(Manifest m, ModuleCatalog catalog, File packDir, Source src, Set<String> verified) throws IOException {
+        PhonePartials partials = src instanceof HttpPackSource ? new PhonePartials(packDir) : null;
+        if (src instanceof HttpPackSource http) http.loadList();
         List<SubjectPlan> out = new ArrayList<>();
         for (ModuleCatalog.Module module : catalog.modules) {
             SubjectPlan p = new SubjectPlan(module);
-            p.files.addAll(m.filesFor(module));
-            if (p.files.isEmpty()) continue;
+            List<SubjectPlan> books = new ArrayList<>();
             boolean sourceOk = true;
-            for (Entry e : p.files) {
-                p.sourceBytes += e.bytes;
-                File target = new File(packDir, e.path);
-                if (target.isFile() && target.length() == e.bytes) p.presentFiles++;
-                else p.missingBytes += e.bytes;
+            for (Entry e : m.filesFor(module)) {
+                boolean shared = false;
                 try {
-                    if (!src.exists(e.path)) sourceOk = false;
-                    else {
+                    if (src.exists(e.path)) {
                         long size = src.size(e.path);
-                        if (size != -1 && size != e.bytes) sourceOk = false;
+                        shared = size == e.bytes || (partials == null && size == -1);
                     }
-                } catch (IOException ex) {
-                    sourceOk = false;
+                } catch (IOException ignored) {
+                    // A drive may not allow access to every folder.
                 }
+                if (!shared) {
+                    sourceOk = false;
+                    if (partials != null) continue;
+                }
+                boolean present = SubjectFiles.readable(packDir, e.path, e.bytes) != null;
+                long partial = present || partials == null ? 0 : partials.available(e);
+                p.add(e, present, partial);
+                if (partials == null) continue;
+                ModuleCatalog.Module book = catalog.find(e.path);
+                if (book == null || !book.isBook()) continue;
+                SubjectPlan child = new SubjectPlan(book);
+                child.add(e, present, partial);
+                child.classify(verified);
+                books.add(child);
             }
-            if (!sourceOk) p.status = Status.MISSING_ON_SOURCE;
-            else if (p.presentFiles == p.files.size())
-                p.status = verified.contains(p.module.id) ? Status.ALREADY_SAVED : Status.PRESENT;
-            else if (p.presentFiles > 0) p.status = Status.PARTIAL;
-            else p.status = Status.NEW;
-            out.add(p);
+            if (!p.files.isEmpty() && (sourceOk || partials == null)) {
+                if (sourceOk) p.classify(verified);
+                else p.status = Status.MISSING_ON_SOURCE;
+                out.add(p);
+            }
+            out.addAll(books);
         }
         return out;
+    }
+
+    /** New and resumable picks, with a whole subject taking precedence over its books. */
+    static Set<String> defaultSelection(List<SubjectPlan> plans) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (SubjectPlan p : plans) if (p.status == Status.NEW || p.status == Status.PARTIAL) ids.add(p.module.id);
+        for (SubjectPlan p : plans) if (p.module.isBook() && ids.contains(p.module.folder)) ids.remove(p.module.id);
+        return ids;
+    }
+
+    /** Use the same non-overlapping rows for totals, free-space checks and the actual copy. */
+    static List<SubjectPlan> select(List<SubjectPlan> plans, Set<String> ids) {
+        Map<String, SubjectPlan> chosen = new LinkedHashMap<>();
+        for (SubjectPlan p : plans) if (ids.contains(p.module.id)) chosen.put(p.module.id, p);
+        chosen.values().removeIf(p -> p.module.isBook() && chosen.containsKey(p.module.folder));
+        return new ArrayList<>(chosen.values());
+    }
+
+    static long partialBytes(File packDir) {
+        return new PhonePartials(packDir).bytes();
+    }
+
+    /** Call from a worker while the library is idle. Never touches torrent or drive stages. */
+    static void clearPartials(File packDir) throws IOException {
+        new PhonePartials(packDir).clear();
     }
 
     // ---- copying ----
@@ -270,100 +340,201 @@ final class PackImport {
     static Summary copy(Manifest m, List<SubjectPlan> plans, Source src, File packDir, Progress progress, Sink sink)
             throws IOException, InterruptedException {
         Summary summary = new Summary();
-        int mismatches = 0;
-        for (SubjectPlan plan : plans) {
-            if (progress.cancelled()) {
-                summary.cancelled = true;
-                return summary;
-            }
-            if (plan.status == Status.ALREADY_SAVED) {
-                summary.alreadySaved++;
-                continue;
-            }
-            if (plan.status == Status.MISSING_ON_SOURCE) {
-                summary.failed++;
-                continue;
-            }
-            progress.subject(plan.module.id, plan.status);
-            try {
-                for (Entry e : plan.files) {
-                    copyFile(src, packDir, e, plan.module.id, progress);
-                    summary.bytes += e.bytes;
+        if (plans.isEmpty()) return summary;
+        PhonePartials partials = null;
+        if (src instanceof HttpPackSource) {
+            Set<String> ids = new HashSet<>();
+            for (SubjectPlan plan : plans) ids.add(plan.module.id);
+            plans = select(plans, ids);
+            partials = new PhonePartials(packDir);
+        }
+        FileCopy copy = new FileCopy(src, packDir, partials, progress);
+        try {
+            copy.checkStopped();
+            if (partials != null) partials.prune(m, plans);
+            int mismatches = 0;
+            boolean aborted = false;
+            for (SubjectPlan plan : plans) {
+                copy.checkStopped();
+                if (plan.status == Status.ALREADY_SAVED) {
+                    summary.alreadySaved++;
+                    continue;
                 }
-                writeManifestFiles(m, packDir);
-                sink.markImported(java.util.Collections.singleton(plan.module.id));
-                summary.imported++;
-            } catch (HashMismatchException e) {
-                mismatches++;
-                summary.failed++;
-                androidLog(e);
-                if (mismatches >= 2) throw new IOException("Two files did not match their SHA-256; the drive may be damaged. Import stopped.", e);
-            } catch (InterruptedException e) {
-                summary.cancelled = true;
-                return summary;
-            } catch (IOException e) {
-                summary.failed++;
-                androidLog(e);
+                if (aborted || plan.status == Status.MISSING_ON_SOURCE) {
+                    summary.failed++;
+                    continue;
+                }
+                progress.subject(plan.module.id, plan.status);
+                try {
+                    for (Entry e : plan.files) {
+                        copy.copyFile(e, plan.module.id);
+                        summary.bytes += e.bytes;
+                    }
+                    copy.checkStopped();
+                    writeManifestFiles(m, packDir);
+                    copy.checkStopped();
+                    sink.markImported(java.util.Collections.singleton(plan.module.id));
+                    summary.imported++;
+                } catch (HashMismatchException e) {
+                    copy.checkStopped();
+                    mismatches++;
+                    summary.failed++;
+                    if (mismatches >= 2) {
+                        if (partials == null)
+                            throw new IOException("Two files did not match their SHA-256; the drive may be damaged. Import stopped.", e);
+                        aborted = true;
+                    }
+                } catch (IOException e) {
+                    copy.checkStopped(); // disconnect() can unblock a read after a stop request
+                    summary.failed++;
+                    if (partials != null) {
+                        // An expired session mustn't time out again for every selected book.
+                        summary.lowStorage = e instanceof LowStorage || packDir.getUsableSpace() < LibraryMover.MARGIN_BYTES;
+                        aborted = true;
+                    }
+                }
+            }
+        } catch (InterruptedException stop) {
+            summary.cancelled = true;
+            if (partials != null && progress.cancelled()) {
+                for (SubjectPlan plan : plans) for (Entry e : plan.files) partials.discard(e);
             }
         }
         return summary;
     }
 
-    /** One file: reuse a matching target, otherwise copy to .part, hash, sync, read back, rename. */
-    private static void copyFile(Source src, File packDir, Entry e, String id, Progress progress)
-            throws IOException, InterruptedException {
-        File target = new File(packDir, e.path);
-        checkContained(packDir, target);
-        if (target.isFile() && target.length() == e.bytes && LibraryMover.hashFile(target).equals(e.sha256)) {
-            progress.file(id, e.path, e.bytes, e.bytes);
-            return;
+    private static final class LowStorage extends IOException {}
+
+    /** One buffer per job, including prefix hashing, local adoption and read-back. */
+    private static final class FileCopy {
+        private final Source src;
+        private final File packDir;
+        private final PhonePartials partials;
+        private final Progress progress;
+        private final byte[] buffer = new byte[CHUNK];
+
+        FileCopy(Source src, File packDir, PhonePartials partials, Progress progress) {
+            this.src = src;
+            this.packDir = packDir;
+            this.partials = partials;
+            this.progress = progress;
         }
-        if (!src.exists(e.path)) throw new IOException(e.path + " is missing from the drive");
-        long sourceSize = src.size(e.path);
-        if (sourceSize != -1 && sourceSize != e.bytes) throw new IOException(e.path + " on the drive is " + sourceSize + " bytes, expected " + e.bytes);
-        File parent = target.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Could not create " + parent.getName());
-        File part = new File(parent, target.getName() + ".part");
-        MessageDigest md;
-        try {
-            md = MessageDigest.getInstance("SHA-256");
-        } catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IOException("SHA-256 is unavailable", ex);
+
+        void checkStopped() throws InterruptedException {
+            if (progress.cancelled() || progress.interrupted() || Thread.currentThread().isInterrupted())
+                throw new InterruptedException();
         }
-        long done = 0;
-        try (InputStream in = src.open(e.path); FileOutputStream out = new FileOutputStream(part)) {
-            byte[] buf = new byte[CHUNK];
-            for (int n; (n = in.read(buf)) > 0; ) {
-                if (progress.cancelled()) throw new InterruptedException("cancelled");
-                md.update(buf, 0, n);
-                out.write(buf, 0, n);
-                done += n;
-                if (done > e.bytes) throw new IOException(e.path + " on the drive is longer than expected");
-                progress.file(id, e.path, done, e.bytes);
+
+        private void checkSpace(long remaining) throws LowStorage {
+            if (partials != null && remaining > packDir.getUsableSpace() - LibraryMover.MARGIN_BYTES)
+                throw new LowStorage();
+        }
+
+        private MessageDigest hash(File file, long expected) throws IOException, InterruptedException {
+            MessageDigest md = sha256();
+            long count = 0;
+            try (InputStream in = Files.newInputStream(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                for (int n; (n = in.read(buffer)) != -1; ) {
+                    checkStopped();
+                    if (n > expected - count) throw new HashMismatchException("File grew during verification");
+                    md.update(buffer, 0, n);
+                    count += n;
+                }
             }
-            if (done != e.bytes) throw new IOException(e.path + " on the drive ended after " + done + " of " + e.bytes + " bytes");
-            out.getFD().sync();
-        } catch (IOException | InterruptedException | RuntimeException ex) {
-            if (!part.delete()) part.deleteOnExit();
-            throw ex;
+            if (count != expected) throw new HashMismatchException("File shrank during verification");
+            return md;
         }
-        String digest = hex(md.digest());
-        if (!digest.equals(e.sha256)) {
-            if (!part.delete()) part.deleteOnExit();
-            throw new HashMismatchException(e.path + " does not match its SHA-256");
+
+        void copyFile(Entry e, String id) throws IOException, InterruptedException {
+            checkStopped();
+            File target = new File(packDir, e.path);
+            checkContained(packDir, target);
+            if (target.isFile() && target.length() == e.bytes && hex(hash(target, e.bytes).digest()).equals(e.sha256)) {
+                if (partials != null) partials.discard(e);
+                progress.file(id, e.path, e.bytes, e.bytes);
+                return;
+            }
+            if (!src.exists(e.path)) throw new IOException("Missing source file");
+            long sourceSize = src.size(e.path);
+            if (sourceSize != -1 && sourceSize != e.bytes) throw new IOException("Unexpected source size");
+            File parent = target.getParentFile();
+            if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) throw new IOException("Cannot create folder");
+            File part = partials != null ? partials.prepare(e) : new File(parent, target.getName() + ".part");
+            checkContained(packDir, part);
+            try {
+                transfer(e, id, part);
+                // Check the actual disk contents independently of the bytes hashed as they arrived.
+                if (!hex(hash(part, e.bytes).digest()).equals(e.sha256))
+                    throw new HashMismatchException("File changed while being written");
+                checkStopped();
+                // Fail closed if this volume cannot replace atomically; never delete the old target first.
+                Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                LibraryMover.syncDirectory(parent);
+                if (partials != null) LibraryMover.syncDirectory(part.getParentFile());
+            } catch (IOException | InterruptedException | RuntimeException ex) {
+                if (partials == null || ex instanceof HashMismatchException || part.length() == 0)
+                    Files.deleteIfExists(part.toPath());
+                throw ex;
+            }
         }
-        // Read the finished file back: catches silent card corruption after the write.
-        if (!LibraryMover.hashFile(part).equals(digest)) {
-            if (!part.delete()) part.deleteOnExit();
-            throw new HashMismatchException(e.path + " changed while being written");
+
+        private void transfer(Entry e, String id, File part) throws IOException, InterruptedException {
+            long offset = partials == null ? 0 : part.length();
+            while (true) {
+                checkStopped();
+                checkSpace(e.bytes - offset);
+                // Hash before connecting; a multi-GB prefix may take longer than a socket timeout.
+                MessageDigest md = offset > 0 ? hash(part, offset) : sha256();
+                checkStopped();
+                boolean complete = offset > 0 && offset == e.bytes;
+                try (InputStream in = complete ? null : src instanceof HttpPackSource http
+                        ? http.openFile(e, offset) : src.open(e.path);
+                     FileChannel out = FileChannel.open(part.toPath(), StandardOpenOption.CREATE,
+                             StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                    checkStopped();
+                    if (in instanceof HttpPackSource.Response response && response.offset != offset) {
+                        offset = 0; // full 200 instead of a valid 206
+                        md.reset();
+                    }
+                    if (offset == 0) out.truncate(0);
+                    if (out.size() != offset) throw new HashMismatchException("Staged file changed");
+                    out.position(offset);
+                    if (offset > 0) progress.file(id, e.path, offset, e.bytes);
+                    try {
+                        if (in != null) stream(e, id, offset, in, Channels.newOutputStream(out), md);
+                    } finally {
+                        out.force(true);
+                    }
+                }
+                if (hex(md.digest()).equals(e.sha256)) return;
+                if (offset == 0) throw new HashMismatchException("File does not match its SHA-256");
+                // A previously interrupted prefix is untrusted. Try a clean copy once, never a loop
+                // of repeated retries against a corrupt sender.
+                Files.delete(part.toPath());
+                offset = 0;
+            }
         }
-        try {
-            Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException ex) {
-            Files.deleteIfExists(target.toPath());
-            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+
+        private void stream(Entry e, String id, long done, InputStream in, OutputStream out, MessageDigest md)
+                throws IOException, InterruptedException {
+            long checked = done;
+            while (true) {
+                checkStopped();
+                int n = in.read(buffer);
+                if (n <= 0) break;
+                checkStopped();
+                if (n > e.bytes - done) throw new HashMismatchException("Source longer than expected");
+                md.update(buffer, 0, n);
+                out.write(buffer, 0, n);
+                done += n;
+                progress.file(id, e.path, done, e.bytes);
+                if (done - checked >= 32L * CHUNK) {
+                    checkSpace(e.bytes - done);
+                    checked = done;
+                }
+            }
+            if (done != e.bytes) throw new IOException("Source ended early");
         }
-        LibraryMover.syncDirectory(parent);
     }
 
     /** Persists the verified manifest and signature into {@code packDir} so sharing and re-checks work offline. */
@@ -378,30 +549,39 @@ final class PackImport {
         checkContained(packDir, target);
         if (target.isFile() && target.length() == content.length
                 && java.util.Arrays.equals(Files.readAllBytes(target.toPath()), content)) return;
-        File part = new File(packDir, name + ".part");
-        try (FileOutputStream out = new FileOutputStream(part)) {
-            out.write(content);
-            out.getFD().sync();
-        } catch (IOException | RuntimeException ex) {
-            if (!part.delete()) part.deleteOnExit();
-            throw ex;
-        }
+        File part = new File(packDir, name + ".import.part");
+        checkContained(packDir, part);
         try {
+            try (FileChannel out = FileChannel.open(part.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)) {
+                Channels.newOutputStream(out).write(content);
+                out.force(true);
+            }
             Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException ex) {
-            Files.deleteIfExists(target.toPath());
-            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(part.toPath());
         }
         LibraryMover.syncDirectory(packDir);
     }
 
     /** Defence in depth: the final path must stay under the pack folder and have no symlinked parent. */
     private static void checkContained(File packDir, File target) throws IOException {
+        if (Files.isSymbolicLink(packDir.toPath()) || (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
+                && !Files.isRegularFile(target.toPath(), LinkOption.NOFOLLOW_LINKS)))
+            throw new IOException("Invalid library destination");
         Path root = packDir.getCanonicalFile().toPath();
         Path resolved = target.getCanonicalFile().toPath();
-        if (!resolved.startsWith(root) || resolved.equals(root)) throw new IOException("Refusing to write outside the library: " + target);
+        if (!resolved.startsWith(root) || resolved.equals(root)) throw new IOException("Refusing to write outside the library");
         for (File p = target.getParentFile(); p != null && !p.equals(packDir); p = p.getParentFile()) {
-            if (Files.isSymbolicLink(p.toPath())) throw new IOException("Refusing to write through a link: " + p);
+            if (Files.isSymbolicLink(p.toPath())) throw new IOException("Refusing to write through a link");
+        }
+    }
+
+    static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
         }
     }
 
@@ -414,9 +594,5 @@ final class PackImport {
             out[i++] = digits.charAt(b & 15);
         }
         return new String(out);
-    }
-
-    private static void androidLog(Throwable t) {
-        System.err.println("PackImport: " + t);
     }
 }

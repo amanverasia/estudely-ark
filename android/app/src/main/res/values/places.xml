@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="places_center_hint">Tap or pan to centre a place in the ring</string>
+    <string name="places_search">Search towns, villages or facilities</string>
+    <string name="places_loading">Looking up places…</string>
+    <string name="places_none">No place found. Try a different spelling.</string>
+    <string name="places_search_error">Could not read the place index. Check the map in your library.</string>
+    <string name="places_map_error">Map unavailable. Check the India map in your library.</string>
+    <string name="places_not_ready">The map is not ready. Try again once it loads.</string>
+    <string name="places_pin">Map pin</string>
+    <string name="places_north">Reset bearing to north</string>
+    <string name="places_credits">Show or hide map credits</string>
+    <string name="places_scale_m">m</string>
+    <string name="places_scale_km">km</string>
+    <string name="places_coordinates">%1$.5f, %2$.5f</string>
+    <string name="places_metres">%1$d m</string>
+    <string name="places_km">%1$.1f km</string>
+
+    <string name="places_gps">GPS</string>
+    <string name="places_gps_title">Find my position once?</string>
+    <string name="places_gps_reason">Satellite GPS needs precise location. Ark looks for one fix while this map is open, for up to 90 seconds. The blue pin stays on this device and is only saved if you choose Save place.\n\nNo internet is needed. You can also search, save and measure without location access.</string>
+    <string name="places_gps_use">Use GPS</string>
+    <string name="places_gps_clear">Stop GPS and clear the fix</string>
+    <string name="places_gps_waiting">Waiting for GPS… A clear view of the sky helps.</string>
+    <string name="places_gps_denied">GPS needs precise location. Allow it in app settings or keep using the map manually.</string>
+    <string name="places_gps_missing">This device has no GPS provider. Search or tap the map instead.</string>
+    <string name="places_gps_off">GPS is off. Turn on Location in device settings and try again.</string>
+    <string name="places_gps_no_fix">No recent GPS fix. Try outdoors, or search and tap the map.</string>
+    <string name="places_gps_fix">GPS · %1$s · ±%2$d m\n%3$s</string>
+    <string name="places_gps_recent">%1$d s ago</string>
+    <string name="places_gps_old">Old fix · %1$d min ago</string>
+    <string name="places_gps_center">Tap to centre on this fix</string>
+    <string name="places_gps_outside">%1$s · Outside the India map</string>
+
+    <string name="places_save">Save place</string>
+    <string name="places_private">Map centre: %1$s\nOnly on this device. Places are not shared or backed up.</string>
+    <string name="places_name">Place name</string>
+    <string name="places_invalid">Enter a name for this place.</string>
+    <string name="places_duplicate">That name is already saved. Choose another.</string>
+    <string name="places_full">Your saved places are full. Remove one to save another.</string>
+    <string name="places_added">Place saved on this device.</string>
+    <string name="places_storage_error">Could not read or update saved places. Check device storage.</string>
+    <string name="places_saved">Saved</string>
+    <string name="places_saved_title">Saved places</string>
+    <string name="places_empty">No saved places yet. Centre the ring on a place, then tap Save place.</string>
+    <string name="places_saved_hint">Tap a place to revisit it. Distances are straight lines from the map centre.</string>
+    <string name="places_remove">Remove “%1$s”?</string>
+    <string name="places_removed">Place removed.</string>
+    <string name="places_changed">This place has changed. Open Saved to check it.</string>
+    <string name="places_show">Show %1$s on the map. %2$s</string>
+
+    <string name="places_measure">Measure</string>
+    <string name="places_end">End here</string>
+    <string name="places_measure_hint">Start marked. Move the ring to another place, then tap End here.</string>
+    <string name="places_measure_cancel">Cancel measurement</string>
+    <string name="places_distance">Straight-line distance</string>
+    <string name="places_measurement">About %1$s\nFrom %2$s\nTo %3$s\n\nThis is not a travel route.</string>
+    <string name="places_change_end">Change end</string>
+
+    <string name="places_nearby">Nearby</string>
+    <string name="places_coverage">Up to %1$d per group within %2$d km of the centre ring. Straight-line distances, not routes.\n\nIndia · GeoNames and Protomaps in the November 2026 pack. Locations may be approximate, missing or outdated. There is no live information about opening hours or services.</string>
+    <string name="places_no_nearby">No indexed places in this area.</string>
+    <string name="places_result">%1$s · %2$s</string>
+    <!-- Match NearbyPlaces.Group and the v1 index labels in NearbyPlaces.GROUPS, respectively. -->
+    <string-array name="places_groups">
+        <item>Hospitals</item>
+        <item>Clinics and dispensaries</item>
+        <item>Rail and bus stations</item>
+        <item>Towns and administrative centres</item>
+        <item>Villages and other places</item>
+        <item>Airports and airfields</item>
+    </string-array>
+    <string-array name="places_kinds">
+        <item>Hospital</item>
+        <item>Clinic</item>
+        <item>Dispensary</item>
+        <item>Railway station</item>
+        <item>Railway stop</item>
+        <item>Bus station</item>
+        <item>Capital</item>
+        <item>State capital</item>
+        <item>District HQ</item>
+        <item>Town</item>
+        <item>Village</item>
+        <item>Area</item>
+        <item>Place</item>
+        <item>Airport</item>
+        <item>Airfield</item>
+    </string-array>
+</resources>

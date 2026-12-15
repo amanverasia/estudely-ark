@@ -39,7 +39,7 @@ public class ModuleActivity extends ArkActivity {
             return;
         }
         ModuleCatalog.Module module = engine.catalog.find(getIntent().getStringExtra("module"));
-        if (module == null) { finish(); return; }
+        if (module == null || module.isBook()) { finish(); return; }
         setTitle(module.title(this));
 
         LinearLayout root = ui.column();
@@ -92,7 +92,8 @@ public class ModuleActivity extends ArkActivity {
             return;
         }
 
-        File directory = new File(engine.packDir(), module.folder);
+        File pack = engine.packDir();
+        File directory = new File(pack, module.folder);
         if (new File(directory, "index.html").isFile() && new File(directory, "maps.json").isFile()) {
             startActivity(new Intent(this, MapActivity.class).putExtra("folder", module.folder));
             finish();
@@ -105,7 +106,13 @@ public class ModuleActivity extends ArkActivity {
         // A subject can contain hundreds of chapter PDFs. Scan names away from the main thread.
         scan = new Thread(() -> {
             Map<String, List<File>> groups = new TreeMap<>();
-            collect(directory, directory, groups);
+            for (ModuleCatalog.Module book : engine.catalog.booksIn(java.util.Collections.singleton(module.id))) {
+                if (Thread.currentThread().isInterrupted()) return;
+                File file = SubjectFiles.readable(pack, book.id, book.bytes);
+                if (file == null) continue;
+                String key = directory.toPath().relativize(file.getParentFile().toPath()).toString();
+                groups.computeIfAbsent(key, k -> new ArrayList<>()).add(file);
+            }
             if (Thread.currentThread().isInterrupted()) return;
             // Archives carry their own title ("C Docs", "WikiMed Medical Encyclopedia"); read it once, then sort by it.
             try { new org.kiwix.libkiwix.JNIKiwix(getApplicationContext()); } catch (Throwable ignored) {}
@@ -191,20 +198,6 @@ public class ModuleActivity extends ArkActivity {
         return row;
     }
 
-    private static void collect(File base, File directory, Map<String, List<File>> groups) {
-        File[] files = directory.listFiles();
-        if (files == null) return;
-        java.util.Arrays.sort(files);
-        for (File file : files) {
-            if (Thread.currentThread().isInterrupted()) return;
-            if (file.isDirectory()) collect(base, file, groups);
-            else if (file.getName().endsWith(".zim") || file.getName().endsWith(".pdf")) {
-                String key = file.getParentFile().equals(base) ? "" : base.toPath().relativize(file.getParentFile().toPath()).toString();
-                groups.computeIfAbsent(key, k -> new ArrayList<>()).add(file);
-            }
-        }
-    }
-
     /** Titles read from archives, keyed by path and size (a replaced file gets read again). */
     private static final android.util.LruCache<String, String> TITLES = new android.util.LruCache<>(128);
     private static String titleKey(File f) { return f.getAbsolutePath() + ":" + f.length(); }
@@ -231,10 +224,10 @@ public class ModuleActivity extends ArkActivity {
         if (!Thread.currentThread().isInterrupted()) TITLES.put(key, title);
     }
 
-    /** The archive's own title if known, otherwise a name made from the file name. */
+    /** Prefer embedded metadata, then the same title the reader picked in the offline catalogue. */
     static String displayName(File file) {
         String title = TITLES.get(titleKey(file));
-        return title != null && !title.isEmpty() ? title : label(file);
+        return title != null && !title.isEmpty() ? title : BookCatalog.title(file.getPath());
     }
 
     /** "devdocs_en_c_2026-10.zim" -> "2026-10"; "" if the name has no date. */
