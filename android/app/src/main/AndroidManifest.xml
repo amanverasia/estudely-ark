@@ -45,8 +45,6 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name=".BookmarksActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
-        <activity android:name=".LibrarySearchActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name=".ZimActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name=".PdfActivity" android:exported="false"
@@ -56,7 +54,6 @@
         <activity android:name=".AboutActivity" android:exported="false" />
         <activity android:name=".QrScanActivity" android:exported="false" />
         <activity android:name=".StudyActivity" android:exported="false" />
-        <activity android:name=".AskActivity" android:exported="false" />
         <activity android:name=".ReadinessActivity" android:exported="false" />
         <activity android:name=".BackupActivity" android:exported="false" />
         <activity android:name=".EditionActivity" android:exported="false"

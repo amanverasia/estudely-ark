@@ -108,6 +108,25 @@ public class BookCatalogTest {
         assertEquals(catalog.items, catalog.search(null, ""));
     }
 
+    @Test public void onlyAnIntentionallyBlankFilterBrowsesAllTitles() throws Exception {
+        BookCatalog catalog = BookCatalog.build(release());
+        assertEquals(catalog.items, catalog.search("  ", null));
+        assertTrue(catalog.search("???", null).isEmpty());
+        assertTrue(catalog.search("++", COMPUTING, BookLanguage.ENGLISH).isEmpty());
+        assertEquals(catalog.search("devdocs C", null), catalog.search("DevDocs C++", null));
+        assertFalse(new BookCatalog.Query("...").matchesTitle("Python Docs"));
+    }
+
+    @Test public void savedMetadataCanMatchTermsAbsentFromTheCatalogue() throws Exception {
+        BookCatalog catalog = BookCatalog.build(release());
+        String term = "medical wikimed";
+        assertTrue(catalog.search(term, null).isEmpty());
+        assertTrue(new BookCatalog.Query(term).matchesTitle("WikiMed Medical Encyclopedia"));
+        assertFalse(new BookCatalog.Query(term).matchesTitle("Medical Encyclopedia"));
+        assertTrue(new BookCatalog.Query("भारत २").matchesTitle("भारत · 2"));
+        assertFalse(new BookCatalog.Query("भारत २").matchesTitle("भारत 20"));
+    }
+
     @Test public void chaptersAreNumberedInReadingOrderAndFrontMatterIsNotAChapter() throws Exception {
         BookCatalog catalog = BookCatalog.build(release());
         String midwives = HEALTH + "/Hesperian/A-Book-for-Midwives-2026/en_midw_2026_";

@@ -7,6 +7,8 @@ BitTorrent seeding. Neither phone needs an account or an internet connection.
 
 ## Share a book
 
+In 3.1, tap **Tools → Nearby** to open **Nearby library** on either phone.
+
 1. Open **Nearby library → Share with another phone**. Each offer starts empty. Choose
    verified books or whole subjects. The map, fonts, place index and viewer stay together.
 2. Review the titles. If both devices are on the same trusted Wi-Fi, leave the hotspot

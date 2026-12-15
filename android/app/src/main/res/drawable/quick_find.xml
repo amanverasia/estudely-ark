@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="134dp" android:height="94dp" android:viewportWidth="140" android:viewportHeight="98">
+    <group android:translateX="70" android:translateY="55">
+        <path android:fillColor="@color/sun" android:pathData="M-21,-18a21,21 0,1 1,42 0a21,21 0,1 1,-42 0"/>
+        <path android:strokeColor="@color/sun" android:strokeWidth="2"
+            android:pathData="M-46,-8L-56,-10M-44,-16L-54,-19M-41,-23L-49,-28M-36,-30L-44,-37M-30,-36L-37,-44M-23,-41L-28,-49M-16,-44L-19,-53M-8,-46L-10,-55M0,-47V-55M8,-46L10,-55M16,-44L19,-53M23,-41L28,-49M30,-36L37,-44M36,-30L44,-37M41,-23L49,-28M44,-16L54,-19M46,-8L56,-10"/>
+        <path android:fillColor="@color/pages" android:pathData="M-63,-7Q-20,-6 0,18Q22,-6 63,-7L59,17Q27,14 0,32Q-30,14 -59,17Z"/>
+        <path android:strokeColor="@color/paper" android:strokeWidth="5" android:pathData="M-53,-20Q-18,-16 0,18Q20,-16 53,-20"/>
+        <path android:strokeColor="@color/pages" android:strokeWidth="3.3" android:pathData="M-53,-20Q-18,-16 0,18Q20,-16 53,-20"/>
+        <path android:strokeColor="@color/paper" android:strokeWidth="5" android:pathData="M-53,-14Q-18,-10 0,18Q20,-10 53,-14"/>
+        <path android:strokeColor="@color/pages" android:strokeWidth="3.3" android:pathData="M-53,-14Q-18,-10 0,18Q20,-10 53,-14"/>
+        <path android:strokeColor="@color/paper" android:strokeWidth="5" android:pathData="M-53,-8Q-18,-4 0,18Q20,-4 53,-8"/>
+        <path android:strokeColor="@color/pages" android:strokeWidth="3.3" android:pathData="M-53,-8Q-18,-4 0,18Q20,-4 53,-8"/>
+        <path android:fillColor="@color/hull" android:pathData="M-24,32H24Q0,46 -24,32Z"/>
+    </group>
+</vector>

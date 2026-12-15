@@ -1,9 +1,9 @@
 # Android release checklist
 
-Follow these steps for each release. See the [release history](../../README.md#status) and [signed 3.0 checks](../PROTOTYPE-RESULTS.md#android-30-signed-release-checks-15-dec-2026). Public copy and uploads need Aman's approval of the text and the destination first.
+Follow these steps for each release. See the [release history](../../README.md#status) and [signed 3.1 checks](../PROTOTYPE-RESULTS.md#android-31-signed-release-checks-16-dec-2026). Public copy and uploads need Aman's approval of the text and the destination first.
 
 ## 1. Version
-- `android/app/build.gradle.kts`: raise `baseVersionCode` (2.0 = 200, 2.0.1 = 201, 2.1 = 210, 2.2 = 220, 2.2.1 = 221, 2.3 = 230, 2.3.1 = 231, 2.4 = 240, 3.0 = 300) and `versionName`. Version codes come out as base x 10 + ABI: 0 universal, 1 armeabi-v7a, 2 arm64-v8a, 3 x86_64.
+- `android/app/build.gradle.kts`: raise `baseVersionCode` (for example, 3.0 = 300, 3.1 = 310) and `versionName`. Version codes come out as base x 10 + ABI: 0 universal, 1 armeabi-v7a, 2 arm64-v8a, 3 x86_64.
 - Store changelog: `fastlane/metadata/android/en-US/changelogs/<code>.txt` for each of the four codes (under 500 characters).
 - Release notes: `docs/publishing/release-notes-v<ver>.md`.
 
@@ -39,7 +39,7 @@ verify the replacement jar against the official SDK package and update the revis
 ## 4. F-Droid
 - Submitted 17 Nov 2026: https://gitlab.com/fdroid/fdroiddata/-/merge_requests/57820 - closed unmerged on 24 Nov 2026 (its pipeline was green). F-Droid inclusion policy (https://f-droid.org/en/docs/Inclusion_Policy/, Quality Control point 6) asks for at least 3 months of active development, unless the app has proven users, the author maintains other F-Droid apps, or it is for an event; development started 17 Nov 2026, so re-open after mid-Feb 2027. Recipe `docs/publishing/fdroid-cc.esdy.ark.yml` was refreshed on 9 Dec 2026 from 2.0 to the then-current 2.3.1 (versionCodes 2311-2313); refresh it again to the latest tag when re-opening.
 - After acceptance, F-Droid finds new `v*` tags itself (`UpdateCheckMode: Tags`, `UpdateCheckData` reads `baseVersionCode`, `VercodeOperation` adds the ABI digit) and builds them; `binary:` + `AllowedAPKSigningKeys` let it ship our signed APKs when its build matches.
-- Reproducibility was verified with fdroidserver for the original 2.0 submission (Nov 2026). The [3.0 checks](../PROTOTYPE-RESULTS.md#android-30-signed-release-checks-15-dec-2026) compared the signed APKs to the project's unsigned builds. Before re-opening, run the local `fdroid build` check below against the refreshed recipe and the signed release APKs, then update `docs/publishing/fdroid-merge-request.md` with the result.
+- Reproducibility was verified with fdroidserver for the original 2.0 submission (Nov 2026). The [3.1 checks](../PROTOTYPE-RESULTS.md#android-31-signed-release-checks-16-dec-2026) compared the signed APKs to the project's unsigned builds. Before re-opening, run the local `fdroid build` check below against the refreshed recipe and the signed release APKs, then update `docs/publishing/fdroid-merge-request.md` with the result.
 - Before tagging a new release, or before re-opening the F-Droid submission, a local check is cheap: on the build machine, `fdroid build cc.esdy.ark:<code>` in `~/estudely-android/fdroiddata` (point the recipe at the new commit), then `apksigcopier compare` against the signed APKs.
 - Recipe edits must match `fdroid rewritemeta` from fdroidserver master byte for byte (including trailing spaces), so push files rather than paste them in the web editor.
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#FFFFFF</color>
+    <color name="ink">#172039</color>
+    <color name="accent">#224FDF</color>
+    <color name="muted">#626D82</color>
+    <color name="line">#E1E6EF</color>
+    <color name="card">#FFFFFF</color>
+    <color name="wash">#EDF2FC</color>
+    <color name="dock">#12201C</color>
+    <color name="tile">#253730</color>
+    <color name="pages">#1949DF</color>
+    <color name="sun">#FFAE58</color>
+    <color name="hull">#FF9350</color>
+</resources>

@@ -47,9 +47,15 @@ final class AskLibrary {
             result.error = R.string.ask_unavailable;
             return result;
         }
-        for (ModuleCatalog.Module book : engine.catalog.booksIn(engine.verified())) {
+        List<ModuleCatalog.Module> saved = engine.catalog.booksIn(engine.verified());
+        for (ModuleCatalog.Module book : saved) {
             if (cancelled.getAsBoolean()) return result;
-            result.books.put(book.id, BookCatalog.title(book.id));
+            if (SubjectFiles.readable(pack, book.id, book.bytes) != null)
+                result.books.put(book.id, BookCatalog.title(book.id));
+        }
+        if (result.books.isEmpty() && !saved.isEmpty()) {
+            result.error = R.string.ask_unavailable;
+            return result;
         }
         AskPlan plan = new AskPlan(result.books, focus, evidence);
         BooleanSupplier stop = () -> cancelled.getAsBoolean() || engine.isMoving() || SystemClock.elapsedRealtime() >= deadline;

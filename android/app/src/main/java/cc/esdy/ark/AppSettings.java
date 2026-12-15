@@ -70,9 +70,9 @@ final class AppSettings {
     static Context apply(Context base) {
         String theme = theme(base);
         if (SYSTEM.equals(theme)) return base;
-        Configuration config = new Configuration(base.getResources().getConfiguration());
-        config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
-                | (DARK.equals(theme) ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        // Override night mode only. Copying all fields pins the original width and height on rotation.
+        Configuration config = new Configuration();
+        config.uiMode = DARK.equals(theme) ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
         return base.createConfigurationContext(config);
     }
 }

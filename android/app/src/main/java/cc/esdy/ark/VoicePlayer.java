@@ -92,12 +92,17 @@ final class VoicePlayer {
         // In landscape use the space beside the controls instead of covering the document.
         // The readers resize in place, including when moving into or out of split screen.
         panel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            View parent = (View) panel.getParent();
+            boolean compact = parent.getHeight() - parent.getPaddingTop() - parent.getPaddingBottom() < ui.dp(400);
             boolean wide = r - l >= ui.dp(440);
             LinearLayout target = wide ? caption : panel;
-            if (passage.getParent() == target) return;
-            ((ViewGroup) passage.getParent()).removeView(passage);
-            passage.setHeight(Math.min(ui.dp(wide ? 64 : 90), passage.getLineHeight() * (wide ? 2 : 3) + ui.dp(4)));
-            target.addView(passage);
+            if (passage.getParent() != target) {
+                ((ViewGroup) passage.getParent()).removeView(passage);
+                target.addView(passage);
+            }
+            int lines = compact ? 1 : wide ? 2 : 3;
+            int height = Math.min(ui.dp(wide ? 64 : 90), passage.getLineHeight() * lines + ui.dp(4));
+            if (passage.getMaxHeight() != height) passage.setHeight(height);
         });
     }
 

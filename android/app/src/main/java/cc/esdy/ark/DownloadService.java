@@ -148,7 +148,7 @@ public class DownloadService extends JobService {
                 .setContentTitle(c.getString(R.string.app_name))
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentIntent(NotificationIntents.openMainActivity(c))
+                .setContentIntent(NotificationIntents.downloads(c))
                 .setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, c.getString(action), pause).build())
                 .setOngoing(true);
@@ -404,7 +404,7 @@ public class DownloadService extends JobService {
                 .setContentTitle(getString(R.string.download_paused))
                 .setContentText(getString(R.string.download_limit))
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentIntent(NotificationIntents.openMainActivity(this))
+                .setContentIntent(NotificationIntents.downloads(this))
                 .setAutoCancel(true)
                 .build();
         getSystemService(NotificationManager.class).notify(2, n);

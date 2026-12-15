@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shelf_ask">Ark से पूछें</string>
     <string name="shelf_study">अभ्यास</string>
     <string name="shelf_readiness">ऑफ़लाइन जाँच</string>
     <string name="library_backup">पढ़ने के डेटा का बैकअप लें या बहाल करें</string>

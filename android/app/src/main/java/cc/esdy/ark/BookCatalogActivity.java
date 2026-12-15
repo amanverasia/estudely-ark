@@ -48,6 +48,7 @@ import java.util.function.Consumer;
 /** Browse the bundled index offline. Only the caller can add the reviewed IDs to downloads. */
 public final class BookCatalogActivity extends ArkActivity {
     static final String EXTRA_BOOKS = "bookIds";
+    static final String EXTRA_QUERY = "query";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final LibrarySearchWork work = new LibrarySearchWork(worker, callback ->
             runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) callback.run(); }));
@@ -117,7 +118,8 @@ public final class BookCatalogActivity extends ArkActivity {
         toolbar.addView(kits);
         root.addView(toolbar);
 
-        filters = buildFilters(state == null ? "" : state.getString("query", ""));
+        String initialQuery = state == null ? getIntent().getStringExtra(EXTRA_QUERY) : state.getString("query");
+        filters = buildFilters(initialQuery == null ? "" : initialQuery);
         filters.setVisibility(View.GONE);
         root.addView(filters);
         scope = ui.text("", 13, ui.ink, false);
@@ -431,10 +433,10 @@ public final class BookCatalogActivity extends ArkActivity {
                     : getString(R.string.storage_to_read, engine.storageName());
             Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
         } else if (item.isMap()) {
-            startActivity(new Intent(this, ModuleActivity.class).putExtra("module", item.subject));
+            openReader(new Intent(this, ModuleActivity.class).putExtra("module", item.subject));
         } else {
             File file = new File(engine.packDir(), item.id);
-            startActivity(new Intent(this, item.isPdf() ? PdfActivity.class : ZimActivity.class)
+            openReader(new Intent(this, item.isPdf() ? PdfActivity.class : ZimActivity.class)
                     .putExtra("path", file.getAbsolutePath()));
         }
     }

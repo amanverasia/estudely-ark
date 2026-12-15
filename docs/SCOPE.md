@@ -1,6 +1,6 @@
 # Estudely Ark: Scope
 
-Status: v0.9, 15 December 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1, 2.1.1 and 2.1.2 released on GitHub 18 Nov 2026; 2.1.3, 2.2 and 2.2.1 released on GitHub 8 Dec 2026; 2.3 and 2.3.1 released on GitHub 9 Dec 2026; [2.4](publishing/release-notes-v2.4.md) on GitHub 15 Dec 2026; Google Play live (https://play.google.com/store/apps/details?id=cc.esdy.ark); F-Droid planned for early 2027 (merge request 57820 closed unmerged 24 Nov 2026; re-open after mid-Feb 2027).** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
+Status: v0.9, 16 December 2026. **v1 released 16 Nov 2026. v2 (Android): 2.0 and 2.0.1 released on GitHub 17 Nov 2026; 2.1, 2.1.1 and 2.1.2 released on GitHub 18 Nov 2026; 2.1.3, 2.2 and 2.2.1 released on GitHub 8 Dec 2026; 2.3 and 2.3.1 released on GitHub 9 Dec 2026; [2.4](publishing/release-notes-v2.4.md) and [3.0](publishing/release-notes-v3.0.md) on GitHub 15 Dec 2026; Google Play live (https://play.google.com/store/apps/details?id=cc.esdy.ark); [3.1](publishing/release-notes-v3.1.md) signed and tested 16 Dec 2026; F-Droid planned for early 2027 (merge request 57820 closed unmerged 24 Nov 2026; re-open after mid-Feb 2027).** Prototype results: [PROTOTYPE-RESULTS.md](PROTOTYPE-RESULTS.md). Owner: Aman. Name: Estudely Ark (chosen 16 Nov 2026).
 
 This document says what we are building, in what order, and what "done" means. It replaces the earlier brief's "proposals" where Aman has since decided. Section 4 distinguishes recorded candidate sizes from the byte counts in the shipped v1 manifest.
 
@@ -33,7 +33,8 @@ It is **not** a hotspot appliance, a Raspberry Pi build or a new internet servic
 | Signing key | Aman creates it on their own machine just before the first public release | 16 Nov 2026 |
 | Internet sharing | Stays with BitTorrent (swarm, always-on seeder, Internet Archive web seed). No second internet transfer path (Tailcat, magic-wormhole and similar relay-based tools considered and dropped). Phone-to-phone sharing is for the offline, same-place case only; next step is a local hotspot + QR code flow | 9 Dec 2026 |
 | QR sharing | Offer one QR code plus a local-only hotspot (no router needed). Camera, Nearby devices (Android 13+) and location (Android 8-12) permissions for sharing are requested only when the user shares or receives, each after an in-app explanation. Offer an optional single-APK browser download for people without the app. | 9 Dec 2026, scheduled 15 Dec |
-| Next Android release | Go directly from 2.4 to **3.0**. Develop all the remaining roadmap items together; 2.5–2.8 are development checkpoints. Keep the signed desktop pack at v1.0. | 15 Dec 2026 |
+| Android 3.0 | Go directly from 2.4 to **3.0**. Develop all the remaining roadmap items together; 2.5–2.8 are development checkpoints. Keep the signed desktop pack at v1.0. | 15 Dec 2026 |
+| Android 3.1 | Release the native Quick Find home, Tools drawer and [review fixes](PROTOTYPE-RESULTS.md#quick-find-review-and-fixes-1516-dec-2026) as the next update after 3.0. | 16 Dec 2026 |
 
 ## 3. Phases
 
@@ -121,6 +122,24 @@ pack additions, model downloads and physical radio deployments are separate deci
   [Edition reuse](EDITION-UPGRADES.md) compares a local signed source to the app's pinned target.
 - [Ask Ark](ASK-ARK.md) searches verified sources without a model. [Mesh lab](MESH-LAB.md)
   measures reference sizes and simulates loss; it adds no radio service to the app.
+
+### Android 3.1: Quick Find (selected 15 Dec 2026)
+
+Aman chose [Quick Find with the Tools drawer](../design/ark-quick-find/index.html).
+Open on Search, with Ask Ark beside it. Keep **Search, Library, Downloads and Tools**
+in the bottom bar in both themes. Tools opens a drawer over the current screen;
+dismissing it returns to the same search or reading position.
+
+Use the white and blue Quick Find palette in light mode and Basecamp's deep green
+and lime in dark mode. Keep the dark bottom bar and drawer in both.
+[Android 3.1](publishing/release-notes-v3.1.md) implements this natively, replacing
+the Bookshelf home in 3.0. The [signed upgrade check](PROTOTYPE-RESULTS.md#android-31-signed-release-checks-16-dec-2026)
+covered offline reading, bookmarks, the download queue and recent searches.
+
+Search saved book titles and articles, or the bundled catalogue on an empty phone.
+Keep up to four ordinary searches locally with Clear and Undo. Ask Ark uses verified
+books and keeps questions out of that history. Tools groups the offline check, Map,
+Study, Nearby, bookmarks and notes, drive import and reading-data backup.
 
 ### Mesh and radio research
 

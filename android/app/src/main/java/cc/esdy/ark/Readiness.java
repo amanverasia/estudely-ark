@@ -4,7 +4,9 @@ import java.io.File;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +28,8 @@ final class Readiness {
     enum Space { SHORT, LOW, OK }
 
     int selectedBooks, archives, pdfs, missingFiles, wholeSubjects, independentBooks;
+    final List<ModuleCatalog.Module> books = new ArrayList<>();
+    final Set<String> whole = new HashSet<>();
     MapState map;
     YearMonth oldestArchive, newestArchive;
     int oldestPdfYear, newestPdfYear, undated;
@@ -41,7 +45,7 @@ final class Readiness {
         }
 
         Set<String> saved = LibrarySelection.sharing(selected, verified);
-        Set<String> whole = new HashSet<>();
+        if (saved.isEmpty()) return;
         for (ModuleCatalog.Module m : catalog.modules) if (saved.contains(m.id)) whole.add(m.id);
         // Visit each torrent path once, including the map's viewer, search index and fonts. A book
         // retained during an upgrade is readable independently, but cannot stand in for a subject.
@@ -54,6 +58,7 @@ final class Readiness {
                 missingFiles++;
                 whole.remove(folder);
             } else if (book) {
+                books.add(catalog.find(path));
                 if (!saved.contains(folder)) independentBooks++;
                 recordEdition(path);
             }

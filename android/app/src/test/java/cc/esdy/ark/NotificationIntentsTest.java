@@ -4,10 +4,14 @@ import android.content.Intent;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class NotificationIntentsTest {
-    @Test public void mainActivityFlagsReuseExistingActivity() {
-        assertEquals(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP,
-                NotificationIntents.MAIN_ACTIVITY_FLAGS);
+    @Test public void notificationActionsCanOnlyNavigateToStatusTabs() {
+        assertEquals(QuickNavigation.Item.DOWNLOADS, NotificationIntents.destination("cc.esdy.ark.SHOW_DOWNLOADS"));
+        assertEquals(QuickNavigation.Item.LIBRARY, NotificationIntents.destination("cc.esdy.ark.SHOW_LIBRARY"));
+        assertNull(NotificationIntents.destination(null));
+        assertNull(NotificationIntents.destination(Intent.ACTION_MAIN));
+        assertNull(NotificationIntents.destination("cc.esdy.ark.IMPORT"));
     }
 }

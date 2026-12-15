@@ -61,7 +61,7 @@ final class LibraryTransfers {
         Uri restoredTree = state == null ? null : state.getParcelable(STATE_IMPORT_TREE);
         Uri restoredRoot = state == null ? null : state.getParcelable(STATE_IMPORT_ROOT);
         Uri orphanTree = ImportService.savedTree(activity);
-        if (orphanTree != null && ImportTreeState.releaseOnStart(orphanTree.toString(),
+        if (activity.isTaskRoot() && orphanTree != null && ImportTreeState.releaseOnStart(orphanTree.toString(),
                 restoredTree == null ? null : restoredTree.toString(), ImportService.isRunning())) {
             ImportService.releaseOrphan(activity, orphanTree);
             restoredTree = null;
@@ -86,7 +86,7 @@ final class LibraryTransfers {
 
     // ---- import from a drive ----
 
-    private static final int REQUEST_IMPORT_TREE = 41;
+    static final int REQUEST_IMPORT_TREE = 41;
     private static final String STATE_IMPORT_TREE = "importTree", STATE_IMPORT_ROOT = "importRoot";
     private static final String STATE_CHECKED = "checkedImports";
     private final Set<String> checkedImports = new HashSet<>();
@@ -109,14 +109,22 @@ final class LibraryTransfers {
         nearby = null;
     }
 
+    static String importBlocked(Activity activity) {
+        LibraryEngine engine = LibraryEngine.get(activity);
+        if (PackServerService.isRunning()) return activity.getString(R.string.stop_before_import);
+        if (engine.isRechecking()) return activity.getString(R.string.check_wait);
+        if (ImportService.isRunning()) return activity.getString(R.string.already_importing);
+        if (engine.importAllowed()) return null;
+        if (engine.isMoving() || LibraryMoveService.isRunning()) return activity.getString(R.string.move_wait);
+        if (!engine.storageAvailable()) return activity.getString(R.string.storage_needed, engine.storageName());
+        return activity.getString(R.string.pause_first);
+    }
+
     void startImportPicker() {
-        if (PackServerService.isRunning()) { activity.toast(activity.getString(R.string.stop_before_import)); return; }
-        if (engine.isRechecking()) { activity.toast(activity.getString(R.string.check_wait)); return; }
-        if (ImportService.isRunning()) { activity.toast(activity.getString(R.string.already_importing)); return; }
-        if (!engine.importAllowed()) {
-            activity.toast(snapshot.moving ? activity.getString(R.string.move_wait)
-                    : !snapshot.storageAvailable ? activity.getString(R.string.storage_needed, snapshot.storageName)
-                    : activity.getString(R.string.pause_first));
+        String blocked = importBlocked(activity);
+        if (blocked != null) {
+            activity.toast(blocked);
+            activity.cancelTool();
             return;
         }
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -361,8 +369,12 @@ final class LibraryTransfers {
         if (PackServerService.isRunning()) { showSharingStatus(); return; }
         activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.nearby_library)
                 .setItems(new String[]{activity.getString(R.string.share_phone), activity.getString(R.string.copy_phone)},
-                        (d, which) -> { if (which == 0) showShareSheet(); else showReceiveSheet(); })
-                .setNegativeButton(R.string.cancel, null).create());
+                        (d, which) -> {
+                            activity.toolChosen();
+                            if (which == 0) showShareSheet(); else showReceiveSheet();
+                        })
+                .setNegativeButton(R.string.cancel, (d, w) -> activity.cancelTool())
+                .setOnCancelListener(d -> activity.cancelTool()).create());
     }
 
     /** No remembered selections: each session starts with an empty offer. */

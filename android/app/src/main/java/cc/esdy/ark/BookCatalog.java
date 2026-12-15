@@ -95,30 +95,45 @@ final class BookCatalog {
 
     List<Item> search(String query, String subject, BookLanguage language) {
         if (count(language) == 0) return Collections.emptyList();
-        String text = normalize(query == null ? "" : query);
+        Query terms = new Query(query);
         boolean all = subject == null || subject.isEmpty();
-        if (all && text.isEmpty() && language == BookLanguage.ALL) return items;
-        String[] words = text.split(" ");
-        String[] aliases = new String[words.length];
-        for (int i = 0; i < words.length; i++) {
-            aliases[i] = BookLanguage.alias(words[i]);
-            // "C" should find the language, not every DevDocs title; chapter 2 isn't chapter 20.
-            if (words[i].length() == 1 || words[i].matches("\\d+")) words[i] = " " + words[i] + " ";
-        }
+        if (all && terms.browse && language == BookLanguage.ALL) return items;
         List<Item> results = new ArrayList<>();
         for (Item item : items) {
             if (language != BookLanguage.ALL && item.language != language) continue;
             if (!all && !item.subject.equals(subject)) continue;
-            boolean matches = true;
-            for (int i = 0; i < words.length; i++) {
-                if (item.searchText.contains(words[i])) continue;
-                if (aliases[i] != null && item.searchText.contains(aliases[i])) continue;
-                matches = false;
-                break;
-            }
-            if (matches) results.add(item);
+            if (terms.matches(item.searchText)) results.add(item);
         }
         return Collections.unmodifiableList(results);
+    }
+
+    /** The catalogue and a saved archive's embedded title use the same matching rules. */
+    static final class Query {
+        private final String[] words, aliases;
+        private final boolean browse;
+
+        Query(String query) {
+            browse = query == null || query.trim().isEmpty();
+            String text = browse ? "" : normalize(query);
+            words = text.isEmpty() ? new String[0] : text.split(" ");
+            aliases = new String[words.length];
+            for (int i = 0; i < words.length; i++) {
+                aliases[i] = BookLanguage.alias(words[i]);
+                // "C" should find the language, not every DevDocs title; chapter 2 isn't chapter 20.
+                if (words[i].length() == 1 || words[i].matches("\\d+")) words[i] = " " + words[i] + " ";
+            }
+        }
+
+        boolean matchesTitle(String title) { return matches(" " + normalize(title) + " "); }
+
+        private boolean matches(String text) {
+            if (words.length == 0) return browse; // Punctuation alone is not a request to browse.
+            for (int i = 0; i < words.length; i++) {
+                if (text.contains(words[i])) continue;
+                if (aliases[i] == null || !text.contains(aliases[i])) return false;
+            }
+            return true;
+        }
     }
 
     private static String normalize(String text) {

@@ -32,7 +32,7 @@ import android.widget.TextView;
 
 import java.util.Locale;
 
-/** Native presentation primitives for Ark's bookshelf. No networking or library state lives here. */
+/** Native presentation primitives shared by the library, readers and tools. */
 public final class ArkUi {
     public final Context context;
     public final boolean dark;
@@ -44,13 +44,13 @@ public final class ArkUi {
         density = context.getResources().getDisplayMetrics().density;
         dark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
-        paper = dark ? 0xff151a27 : 0xfff7f8fc;
-        ink = dark ? 0xffe6ebf7 : 0xff202b43;
-        blue = dark ? 0xff9ab1ff : 0xff3855b6;
-        muted = dark ? 0xffa0abc1 : 0xff657189;
-        line = dark ? 0xff303a4f : 0xffe4e8f1;
-        card = dark ? 0xff1e2637 : Color.WHITE;
-        soft = dark ? 0xff293756 : 0xffe8edfc;
+        paper = context.getColor(R.color.paper);
+        ink = context.getColor(R.color.ink);
+        blue = context.getColor(R.color.accent);
+        muted = context.getColor(R.color.muted);
+        line = context.getColor(R.color.line);
+        card = context.getColor(R.color.card);
+        soft = context.getColor(R.color.wash);
     }
 
     public int dp(float value) { return Math.round(value * density); }
@@ -117,20 +117,24 @@ public final class ArkUi {
     }
 
     public FrameLayout iconButton(String name, String description, View.OnClickListener listener) {
+        return iconButton(name, description, blue, card, listener);
+    }
+
+    public FrameLayout iconButton(String name, String description, int tint, int background, View.OnClickListener listener) {
         FrameLayout result = new FrameLayout(context);
         result.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         result.setMinimumHeight(dp(48));
         result.setMinimumWidth(dp(48));
         result.setContentDescription(description);
-        result.setBackground(ripple(card, 24));
-        View glyph = icon(name, blue, 22);
+        result.setBackground(ripple(background, 24));
+        View glyph = icon(name, tint, 22);
         result.addView(glyph, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
         action(result, listener);
         return result;
     }
 
     public TextView button(String value, boolean primary, View.OnClickListener listener) {
-        TextView result = text(value, 14, primary ? (dark ? 0xff152140 : Color.WHITE) : blue, true);
+        TextView result = text(value, 14, primary ? (dark ? 0xff142415 : Color.WHITE) : blue, true);
         result.setGravity(Gravity.CENTER);
         result.setPadding(dp(16), dp(12), dp(16), dp(12));
         clickable(result, primary ? blue : card, 12, listener);
@@ -138,7 +142,7 @@ public final class ArkUi {
     }
 
     public RippleDrawable ripple(int color, float radiusDp) {
-        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x329ab1ff : 0x223855b6), bg(color, radiusDp), bg(Color.WHITE, radiusDp));
+        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x32cefb7a : 0x22224fdf), bg(color, radiusDp), bg(Color.WHITE, radiusDp));
     }
 
     public void clickable(View view, int color, float radiusDp, View.OnClickListener listener) {
@@ -260,58 +264,14 @@ public final class ArkUi {
     /** Only the book cover; the caller adds live readiness and size metadata below it. */
     public View cover(ModuleCatalog.Module module, View.OnClickListener listener) {
         BookCover result = new BookCover(module);
-        result.setMinimumHeight(dp(205));
+        result.setMinimumHeight(dp(module.isBook() ? 148 : 205));
         result.setFocusable(true);
         result.setClickable(true);
-        result.setContentDescription(context.getString(R.string.subject_open, shortTitle(module)));
+        result.setContentDescription(module.isBook() ? context.getString(R.string.open_book, shortTitle(module), gb(module.bytes))
+                : context.getString(R.string.subject_open, shortTitle(module)));
         result.setForeground(new RippleDrawable(ColorStateList.valueOf(0x253855b6), null, bg(Color.WHITE, 12)));
         action(result, listener);
         return result;
-    }
-
-    public Dial progressDial(int percent) { return new Dial(context, percent); }
-
-    public final class Dial extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int progress;
-
-        Dial(Context context, int percent) {
-            super(context);
-            setProgress(percent);
-            setLayoutParams(new LinearLayout.LayoutParams(dp(100), dp(100)));
-        }
-
-        public void setProgress(int percent) {
-            progress = Math.max(-1, Math.min(100, percent));
-            setContentDescription(progress < 0 ? context.getString(R.string.progress_unavailable)
-                    : context.getString(R.string.percent_downloaded, progress));
-            invalidate();
-        }
-
-        public int getProgress() { return progress; }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float width = getWidth(), height = getHeight();
-            float side = Math.min(width, height), inset = side * .07f;
-            RectF circle = new RectF((width - side) / 2 + inset, (height - side) / 2 + inset,
-                    (width + side) / 2 - inset, (height + side) / 2 - inset);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(side * .05f);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(soft);
-            canvas.drawOval(circle, paint);
-            paint.setColor(blue);
-            if (progress >= 0) canvas.drawArc(circle, -90, progress * 3.6f, false, paint);
-            else canvas.drawArc(circle, -90, 70, false, paint);
-            String label = progress >= 0 ? progress + "%" : "—";
-            paint.setStyle(Paint.Style.FILL);
-            paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTextSize(Math.min(sp(24), side * .26f));
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            canvas.drawText(label, width / 2, height / 2 - (fm.ascent + fm.descent) / 2, paint);
-        }
     }
 
     private final class BookCover extends View {
@@ -326,6 +286,15 @@ public final class ArkUi {
             super(ArkUi.this.context);
             this.module = module;
             String id = module.id.toLowerCase(java.util.Locale.ROOT);
+            if (module.isBook()) {
+                title = module.title(context);
+                switch (Math.floorMod(id.hashCode(), 3)) {
+                    case 0: background = 0xff284e42; foreground = 0xfff7f3d4; spine = 0xff95b783; break;
+                    case 1: background = 0xffffcb71; foreground = 0xff382f28; spine = 0xffb67535; break;
+                    default: background = 0xff395282; foreground = 0xfffff3d8; spine = 0xff92b0dc;
+                }
+                return;
+            }
             if (id.contains("computing")) { background = 0xff344985; foreground = 0xfff9faff; spine = 0xff203465; title = context.getString(R.string.cover_computing); }
             else if (id.contains("food")) { background = 0xffe8e0f0; foreground = 0xff4a3b60; spine = 0xffc5b7d2; title = context.getString(R.string.cover_food); }
             else if (id.contains("health")) { background = 0xfff0dfe9; foreground = 0xff6c4058; spine = 0xffc59aad; title = context.getString(R.string.cover_health); }
@@ -338,7 +307,7 @@ public final class ArkUi {
 
         @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             float fontScale = context.getResources().getConfiguration().fontScale;
-            int desiredHeight = dp(205 * Math.max(1f, Math.min(fontScale, 2f)));
+            int desiredHeight = dp((module.isBook() ? 148 : 205) * Math.max(1f, Math.min(fontScale, 2f)));
             setMeasuredDimension(resolveSize(dp(145), widthMeasureSpec), resolveSize(desiredHeight, heightMeasureSpec));
         }
 
@@ -357,7 +326,8 @@ public final class ArkUi {
         }
 
         private void drawCover(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), radius = dp(12);
+            boolean compact = module.isBook();
+            float w = getWidth(), h = getHeight(), radius = dp(compact ? 7 : 12);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(background);
             canvas.drawRoundRect(0, 0, w, h, radius, radius, paint);
@@ -381,16 +351,17 @@ public final class ArkUi {
             canvas.restore();
 
             titlePaint.setColor(foreground);
-            titlePaint.setTextSize(sp(25));
+            titlePaint.setTextSize(sp(compact ? 16 : 25));
             titlePaint.setTypeface(Typeface.create("serif", Typeface.NORMAL));
-            float padding = dp(16);
+            float padding = dp(compact ? 12 : 16);
             int titleWidth = Math.max(1, (int) (w - padding * 2));
             // Keep long subject words intact on a narrow two-column shelf. At larger font scales the
             // caller uses a wider column, so the normal sp-scaled size still has room to grow.
             float longestWord = 0;
             for (String word : title.split("\\s+")) longestWord = Math.max(longestWord, titlePaint.measureText(word));
-            if (longestWord > titleWidth) titlePaint.setTextSize(titlePaint.getTextSize() * titleWidth / longestWord);
+            if (!compact && longestWord > titleWidth) titlePaint.setTextSize(titlePaint.getTextSize() * titleWidth / longestWord);
             StaticLayout layout = StaticLayout.Builder.obtain(title, 0, title.length(), titlePaint, titleWidth)
+                    .setMaxLines(compact ? 4 : Integer.MAX_VALUE).setEllipsize(android.text.TextUtils.TruncateAt.END)
                     .setIncludePad(false).setLineSpacing(0, 1.04f).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
             canvas.save();
             canvas.translate(padding, dp(18));
@@ -398,8 +369,9 @@ public final class ArkUi {
             canvas.restore();
 
             canvas.save();
-            canvas.translate(padding, h - dp(77));
-            canvas.scale(dp(38) / 24f, dp(38) / 24f);
+            canvas.translate(padding, h - dp(compact ? 43 : 77));
+            float scale = dp(compact ? 28 : 38) / 24f;
+            canvas.scale(scale, scale);
             paint.setColor(foreground);
             paint.setStrokeWidth(1.15f);
             paint.setStyle(Paint.Style.STROKE);
@@ -407,6 +379,7 @@ public final class ArkUi {
             paint.setStrokeCap(Paint.Cap.ROUND);
             drawGlyph(canvas, paint, iconName(module));
             canvas.restore();
+            if (compact) return;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(foreground);
             paint.setAlpha(155);
@@ -429,7 +402,7 @@ public final class ArkUi {
 
         @Override public void onRtlPropertiesChanged(int direction) {
             super.onRtlPropertiesChanged(direction);
-            if ("next".equals(name) || "back".equals(name))
+            if ("next".equals(name) || "back".equals(name) || "out".equals(name))
                 setScaleX(direction == LAYOUT_DIRECTION_RTL ? -1 : 1);
         }
 
@@ -459,6 +432,26 @@ public final class ArkUi {
     private static void drawGlyph(Canvas c, Paint p, String name) {
         Path path = new Path();
         switch (name) {
+            case "library":
+                line(c,p,4,4,4,20); line(c,p,9,3,9,20); line(c,p,14,5,19,20); return;
+            case "chat":
+                path.moveTo(5,17); path.lineTo(3,21); path.lineTo(10,19);
+                path.cubicTo(25,21,26,3,12,3); path.cubicTo(3,3,0,11,5,17);
+                c.drawPath(path,p); line(c,p,8,9,16,9); line(c,p,8,13,13,13); return;
+            case "clock": c.drawCircle(12,12,9,p); line(c,p,12,7,12,12,16,14); return;
+            case "out": line(c,p,5,19,19,5); line(c,p,7,5,19,5,19,17); return;
+            case "up": line(c,p,5,15,12,8,19,15); return;
+            case "down": line(c,p,5,9,12,16,19,9); return;
+            case "cards":
+                c.drawRoundRect(7,7,21,20,2,2,p); line(c,p,3,15,3,4,16,4); line(c,p,11,12,17,12); return;
+            case "nearby":
+                c.drawCircle(12,12,1.6f,p);
+                for (int r : new int[]{6,10}) {
+                    c.drawArc(12-r,12-r,12+r,12+r,-45,90,false,p);
+                    c.drawArc(12-r,12-r,12+r,12+r,135,90,false,p);
+                }
+                return;
+            case "backup": line(c,p,12,15,12,3); line(c,p,7,8,12,3,17,8); line(c,p,3,14,3,21,21,21,21,14); return;
             case "bookmark": line(c,p,5,3,19,3,19,21,12,16,5,21,5,3); return;
             case "edit":
                 line(c,p,3,21,4,16,17,3,21,7,8,20,3,21); line(c,p,14,6,18,10); return;

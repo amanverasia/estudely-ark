@@ -25,7 +25,12 @@ real libtorrent start, resume and changes between subject and book selections, j
 drive grants, a rejected loopback import, a wrapper folder with opaque IDs, a map tile request,
 a generated two-page PDF with a nested outline and one blank page, and private notes, lists,
 highlights and deletion. It also restores study progress and notes with a missing book, and
-tries English and Hindi speech. The report distinguishes completed speech from a missing offline voice.
+tries English and Hindi speech. With both fixtures it also checks mixed title/article results,
+missing files, the download notification destination, blocked Resume and Resume all during
+a recheck, and Quick Find scope and restoration while the readable library changes. With
+enough space in the app's external cache it moves the temporary pack there and back to
+test an article link from before the move. The report
+distinguishes completed speech from a missing offline voice.
 It requires no pack download.
 
 ```sh
@@ -40,7 +45,8 @@ Optionally include native search, cancellation and re-use of the same archive by
 a local Python Docs ZIM. Use `devdocs_en_python_2026-10.zim` from the v1 pack to also test signed
 verification, cancelling a full Computing upgrade, detection of same-length corruption, and removal.
 Supply *Where There Is No Doctor* chapter 1 as well for the browser room, interrupted HTTP
-copy, readiness and bilingual Ask Ark checks. The runner reports `SKIP` for missing fixtures.
+copy, readiness, Quick Find title and article results, and bilingual Ask Ark checks.
+The runner reports `SKIP` for missing fixtures.
 
 ```sh
 adb shell -T 'run-as cc.esdy.ark.debug sh -c "cat > cache/ark-test.zim"' < /path/to/python-docs.zim
@@ -55,12 +61,28 @@ adb shell am instrument -w -r cc.esdy.ark.debug.test/cc.esdy.ark.ArkInstrumentat
 adb shell run-as cc.esdy.ark.debug rm -f cache/ark-test.zim cache/ark-test.pdf
 ```
 
-## Catalogue and saved reading checks
+## Quick Find, catalogue and saved reading checks
 
 On an empty shelf with no network, **Browse books** should show 483 choices from the v1 torrent:
-450 chapter or book PDFs, 32 ZIM archives and one India map with all its viewer files. Search looks
-at titles and filenames; **Search saved archives** searches inside downloaded ZIMs.
+450 chapter or book PDFs, 32 ZIM archives and one India map with all its viewer files.
 
+- Start on **Search**. With no saved books, submitting `python` should open the offline
+  catalogue with that query. Return and check **Recent searches**, **Clear** and **Undo**.
+- With the two signed fixtures above, `python` should return the saved book and articles;
+  `doctor` should show only the saved chapter under **My books**. Switch to **Ask Ark**,
+  ask `local traditions`, and open the passage on page 2. Check that the question never
+  appears in **Recent searches**. See [Ask Ark](../docs/ASK-ARK.md) for scope and limits.
+- Scope that question to the Doctor chapter. Clear it or go Back, ask `asyncio`, and
+  check the Python citation appears. On ordinary search, scroll to the end of `python`,
+  change the theme, then open an article and go Back. Check the result position each time.
+- Open **Tools** over a scrolled article or PDF. Dismiss with Back, the close button,
+  a downward swipe on the handle or a tap outside. Check the position is preserved.
+  Check the offline count, **Library** and **Downloads** with each theme, including
+  landscape and large text. **Map** should open the map if saved or let you review an
+  unsaved download before starting it.
+- Edit a study card, open its source, then cancel **Tools → Nearby**. Back should
+  return to the unsaved edits. From a reader, jump between bookmarked pages several
+  times. One Back should leave the reader rather than retracing every jump.
 - In **Starter kits**, try Python + Git + SQLite with a 7 MB limit. The preview keeps Python and
   Git, skips SQLite, and reserves space for the signed file list once. Adjust the picks, rotate,
   and check **Review** shows exact content bytes. Only **Download** queues the choices.
@@ -68,7 +90,7 @@ at titles and filenames; **Search saved archives** searches inside downloaded ZI
   library storage**. The saved book should still open and be available to offer on its own in
   **Nearby library**.
 - Select text in an article or in **Select page text** on a PDF and tap **Highlight**. Open
-  **Bookmarks** from the shelf and use the pencil to add a note or assign both places to a list.
+  **Bookmarks** from the header and use the pencil to add a note or assign both places to a list.
   Reopen both offline after restarting or moving the library. PDF highlights appear in the text
   view. Pages without a text layer still support bookmarks and notes.
 - Clear history and reset PDF positions; the bookmarks should remain. Remove a book or disconnect

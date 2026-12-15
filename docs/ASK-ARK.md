@@ -1,6 +1,8 @@
-# Ask Ark (experimental, Android 3.0)
+# Ask Ark (experimental, Android 3.0 and later)
 
-Open **Ask Ark** from the library, enter a short question and tap **Find passages**.
+On the Quick Find home screen in 3.1, switch from **Search** to **Ask Ark**, enter a short
+question and tap the arrow (**Find passages**). In 3.0, open
+**Ask Ark** from the library instead.
 The answer is up to three excerpts, each with a button to open the **source article or
 PDF page**. Read the surrounding text: matching words do not establish that a passage
 answers the question. When no passage qualifies, Ark says it found insufficient evidence.
@@ -14,10 +16,12 @@ It does not translate or generate an answer.
 
 ## Privacy and source checks
 
-- `AskActivity` takes no extras. The draft, scope and results live in memory across a
-  configuration change. Ark writes no question history or search index, asks the keyboard
-  not to learn from the field and disables autofill there. Opening a citation uses the
-  normal readers and their normal local reading positions/history.
+- `QuickFind` keeps the question, book selection and passages in memory across a
+  configuration change. Switching modes clears the input. Only ordinary **Search**
+  submissions go into the four recent searches on this device; **Clear** removes them.
+  Questions never go to the catalogue, recent searches, saved activity state or a
+  search index. Ark asks the keyboard not to learn from the field and disables autofill
+  there. Opening a citation uses the normal readers and their local reading history.
 - Search has no network request, model, download, analytics, background service or WebView.
   It does not read notes, highlights, unsaved files, peers or other apps. PDFBox may use
   temporary private cache space under the reader's existing limits.

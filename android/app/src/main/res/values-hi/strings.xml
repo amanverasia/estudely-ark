@@ -25,7 +25,7 @@
     <string name="port_hint">अपने आप चुनने के लिए 0 या 1024 से 65535 तक कोई पोर्ट डालें</string>
     <string name="port_error">यह पोर्ट उपलब्ध नहीं है। दूसरा पोर्ट चुनें या ऐप को अपने आप चुनने दें।</string>
     <string name="cache_size">PDF पेज कैश की सीमा (MiB)</string>
-    <string name="search_count">लाइब्रेरी में खोज के अधिकतम नतीजे</string>
+    <string name="search_count">क्विक फ़ाइंड में लेखों के अधिकतम नतीजे</string>
     <string name="archive_count">खुले संग्रह में खोज के अधिकतम नतीजे</string>
     <string name="advanced_detail">शेयर करने का स्थानीय समय सिर्फ़ अपने आप होने वाली BitTorrent शेयरिंग पर लागू होता है। स्थानीय पोर्ट अगली बार फ़ोन से शेयर करते समय लागू होगा। PDF कैश ऐप की उपलब्ध मेमोरी के आठवें हिस्से तक सीमित है।</string>
     <string name="clear_history">पढ़ने का इतिहास मिटाएँ</string>
@@ -67,7 +67,6 @@
     <string name="subjects">विषय</string>
     <string name="settings">लाइब्रेरी की सेटिंग</string>
     <string name="opening">आपकी लाइब्रेरी खुल रही है…</string>
-    <string name="bookshelf">आपकी किताबें</string>
     <string name="welcome">सीखने के लिए अपनी जगह</string>
     <string name="welcome_detail">कोई किताब या पूरा विषय चुनें। एक बार डाउनलोड करें और फिर बिना इंटरनेट के पढ़ें।</string>
     <string name="individual_section">सेव की गई किताबें</string>
@@ -85,12 +84,10 @@
     </plurals>
     <string name="first_subject">पहला विषय चुनें</string>
     <string name="import_drive">USB या SD कार्ड से इम्पोर्ट करें</string>
-    <string name="ready_section">पढ़ने के लिए तैयार</string>
     <string name="all_subjects">सभी विषय</string>
     <string name="browse_subjects">सभी विषय देखें</string>
     <string name="next_subject">अगला विषय खोजें</string>
     <string name="offline_note">सेव की हुई लाइब्रेरी बिना इंटरनेट के भी इस्तेमाल कर सकते हैं।</string>
-    <string name="search_saved">सेव किए हुए संग्रहों में खोजें</string>
     <string name="continue_reading">आगे पढ़ें</string>
     <string name="view_downloads">डाउनलोड देखें</string>
     <string name="explore">और विषय देखें</string>
@@ -103,9 +100,6 @@
     <string name="desc_health">स्वास्थ्य और नर्सिंग की किताबें</string>
     <string name="desc_map">सड़कें देखें और जगहें ऑफ़लाइन खोजें</string>
     <string name="desc_repair">मरम्मत की गाइड और व्यावहारिक कौशल</string>
-    <string name="downloads_heading">डाउनलोड</string>
-    <string name="downloads_idle">आपकी लाइब्रेरी तैयार है।</string>
-    <string name="downloads_active">आपकी लाइब्रेरी में नई सामग्री आ रही है।</string>
     <string name="allow_mobile">मोबाइल डेटा की अनुमति है</string>
     <string name="wifi_only">सिर्फ़ वाई-फ़ाई</string>
     <string name="pause_all">सभी रोकें</string>
@@ -267,13 +261,11 @@
     <string name="connecting">कनेक्ट हो रहा है…</string>
     <string name="copy_error">उस फ़ोन से कॉपी नहीं कर पाए</string>
     <string name="import_done">इम्पोर्ट पूरा हुआ</string>
-    <string name="search_library">लाइब्रेरी में खोजें</string>
     <string name="search">खोजें</string>
-    <string name="search_loading">सेव किए हुए संग्रह खोजे जा रहे हैं…</string>
-    <string name="search_empty">लेखों में खोजने के लिए पहले कोई संग्रह डाउनलोड करें। किताबों के नाम सूची में खोज सकते हैं।</string>
-    <string name="search_prompt">सेव किए हुए संग्रहों में खोजने के लिए कोई शब्द लिखें।</string>
-    <string name="search_error">सेव किए हुए संग्रहों में खोज नहीं हो पाई। फिर कोशिश करें।</string>
-    <string name="search_stopped">खोज रुक गई। सेव किए हुए संग्रहों में खोजने के लिए फिर कोशिश करें।</string>
+    <string name="search_loading">सहेजी गई किताबों में खोज जारी है…</string>
+    <string name="search_prompt">सहेजी गई किताबों और लेखों में खोजें।</string>
+    <string name="search_error">सहेजी गई किताबों में खोज नहीं हो पाई। फिर कोशिश करें।</string>
+    <string name="search_stopped">खोज रुक गई। सभी सहेजी गई किताबों में खोजने के लिए फिर कोशिश करें।</string>
     <string name="check_first">पढ़ने से पहले इस विषय को डाउनलोड और जाँच लें</string>
     <string name="return_subjects">इन फ़ाइलों को डाउनलोड करने के लिए विषयों पर वापस जाएँ। खोलने से पहले लाइब्रेरी हर फ़ाइल जाँचती है।</string>
     <string name="finding_books">आपकी किताबें खोजी जा रही हैं…</string>
@@ -302,7 +294,6 @@
     <string name="short_computing">कंप्यूटिंग</string>
     <string name="short_health">स्वास्थ्य और स्वच्छता</string>
     <string name="short_repair">मरम्मत और व्यावहारिक कौशल</string>
-    <string name="progress_unavailable">डाउनलोड की प्रगति अभी उपलब्ध नहीं है</string>
     <string name="cover_computing">कंप्यूटिंग\nलाइब्रेरी</string>
     <string name="cover_food">भोजन और\nखेती</string>
     <string name="cover_health">स्वास्थ्य और\nस्वच्छता</string>
@@ -343,10 +334,6 @@
     <plurals name="subject_count">
         <item quantity="one">%1$d विषय</item>
         <item quantity="other">%1$d विषय</item>
-    </plurals>
-    <plurals name="subjects_ready">
-        <item quantity="one">%1$d विषय तैयार</item>
-        <item quantity="other">%1$d विषय तैयार</item>
     </plurals>
     <plurals name="subjects_selected">
         <item quantity="one">चयनित विषय: %1$d</item>
@@ -403,7 +390,6 @@
     <string name="storage_to_continue">%1$s उपलब्ध नहीं है। आगे बढ़ने के लिए इसे फिर लगाएँ। कोई फ़ाइल नहीं हटाई गई है।</string>
     <string name="saved_size">%1$s सेव है</string>
     <string name="checked_size">%1$s · सेव और जाँच हो चुकी है</string>
-    <string name="continue_in">%1$s · आगे पढ़ें</string>
     <string name="continue_title">%2$s में %1$s आगे पढ़ें</string>
     <string name="size_of">%2$s में से %1$s</string>
     <string name="available_count">उपलब्ध · %1$d</string>
@@ -452,8 +438,6 @@
     <string name="setting_value">%1$s: %2$s</string>
     <string name="details">%1$s · %2$s</string>
     <string name="details_three">%1$s · %2$s · %3$s</string>
-    <string name="search_available">%1$s में खोजें। सब कुछ इसी फ़ोन में रहता है।</string>
-    <string name="search_none">%1$s में कुछ नहीं मिला। कोई और शब्द आज़माएँ।</string>
     <string name="search_summary">%2$s में %1$s।</string>
     <string name="search_running">%2$d में से संग्रह %1$d में खोज जारी है…</string>
     <string name="open_result">%2$s में %1$s खोलें</string>

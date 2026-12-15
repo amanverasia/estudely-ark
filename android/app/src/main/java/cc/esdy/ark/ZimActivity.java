@@ -40,7 +40,9 @@ import org.kiwix.libzim.Archive;
 
 /** Reads one ZIM archive offline, with title suggestions and full-text search. */
 public class ZimActivity extends WebReaderActivity {
-    private View contents;
+    private View contents, searchToggle;
+    private LinearLayout searchBar;
+    private android.app.AlertDialog sizeDialog;
     private boolean contentsOpen;
     private LinearLayout results;
     private ScrollView resultsScroll;
@@ -85,31 +87,56 @@ public class ZimActivity extends WebReaderActivity {
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
         root.setFocusableInTouchMode(true);
-        ArkUi.edgeToEdge(root);
         LinearLayout toolbar = ui.row();
         toolbar.setPaddingRelative(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3));
-        toolbar.addView(ui.iconButton("back", getString(R.string.back), v -> handleBack()));
+        toolbar.addView(ui.iconButton("back", getString(R.string.back), ui.ink, ui.paper, v -> handleBack()));
         TextView heading = ui.heading(title, 15);
         heading.setMaxLines(2);
         heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setPaddingRelative(ui.dp(4), 0, 0, 0);
         toolbar.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        contents = ui.iconButton("grid", getString(R.string.contents), v -> setContentsOpen(!contentsOpen));
+        root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> {
+            // The live WebView handles rotation in place. Measure the space left after cutouts.
+            boolean narrow = r - l - v.getPaddingLeft() - v.getPaddingRight() < ui.dp(365);
+            if (narrow == (heading.getParent() == root)) return;
+            ((ViewGroup) heading.getParent()).removeView(heading);
+            heading.setGravity(narrow ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+            toolbar.setGravity(narrow ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+            if (narrow) {
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                p.topMargin = ui.dp(6);
+                root.addView(heading, 0, p);
+            } else toolbar.addView(heading, 1, new LinearLayout.LayoutParams(0, -2, 1));
+        });
+        contents = ui.iconButton("grid", getString(R.string.contents), ui.ink, ui.paper, v -> setContentsOpen(!contentsOpen));
         contents.setVisibility(View.GONE);
         toolbar.addView(contents);
-        LinearLayout searchBar = ui.row();
-        voice = new VoicePlayer(this, ui, R.string.voice_article, () -> listen(searchBar));
+        searchBar = ui.row();
+        searchToggle = ui.iconButton("search", getString(R.string.search_archive), ui.ink, ui.paper, v -> {
+            if (searchBar.isShown()) closeSearch();
+            else {
+                voice.stop();
+                setContentsOpen(false);
+                setSearchOpen(true);
+                query.requestFocus();
+                query.post(() -> getSystemService(InputMethodManager.class).showSoftInput(query, 0));
+            }
+        });
+        toolbar.addView(searchToggle);
+        voice = new VoicePlayer(this, ui, R.string.voice_article, this::listen);
+        voice.button.setBackground(ui.ripple(ui.paper, 24));
         voice.button.setVisibility(View.GONE);
         toolbar.addView(voice.button);
+        toolbar.addView(ui.iconButton("text", getString(R.string.text_size), ui.ink, ui.paper, v -> chooseTextSize()));
         // The page can navigate again between onPageFinished and a tap (including via pushState).
         bookmark = new Bookmarks.Toggle(ui, () -> updateArticle(false));
+        bookmark.setBackground(ui.ripple(ui.paper, 24));
         toolbar.addView(bookmark);
         root.addView(toolbar);
 
-        searchBar.setGravity(Gravity.CENTER_VERTICAL);
-        searchBar.setPaddingRelative(ui.dp(13), 0, ui.dp(1), 0);
-        searchBar.setBackground(ui.bg(ui.card, 13, ui.line));
-        searchBar.addView(ui.icon("search", ui.muted, 19));
+        setSearchOpen(b != null && b.getBoolean("searchOpen"));
+        searchBar.setPaddingRelative(ui.dp(13), ui.dp(3), ui.dp(4), ui.dp(3));
+        searchBar.setBackground(ui.bg(ui.paper, 26, ui.blue));
         query = new EditText(this);
         query.setHint(getString(R.string.search_archive_hint));
         query.setContentDescription(getString(R.string.search_title, title));
@@ -122,7 +149,8 @@ public class ZimActivity extends WebReaderActivity {
         query.setPaddingRelative(ui.dp(10), ui.dp(10), ui.dp(4), ui.dp(10));
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchBar.addView(query, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        searchBar.addView(ui.iconButton("next", getString(R.string.search_archive), v -> search(query.getText().toString())));
+        searchBar.addView(ui.iconButton("next", getString(R.string.search_archive), ui.blue, ui.paper, v -> search(query.getText().toString())));
+        searchBar.addView(ui.iconButton("close", getString(R.string.close), ui.muted, ui.paper, v -> closeSearch()));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         searchParams.setMargins(ui.dp(20), ui.dp(5), ui.dp(20), ui.dp(14));
         root.addView(searchBar, searchParams);
@@ -154,6 +182,13 @@ public class ZimActivity extends WebReaderActivity {
         if (ui.dark) darken(ws); // dark theme: let WebView darken the archive's own (light) pages
         ws.setDomStorageEnabled(true); // some archives are web apps that need localStorage (freeCodeCamp was blank without it)
         root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 3));
+        root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> {
+            // On short displays a quarter of the remaining space can be smaller than one line.
+            int available = bottom - t - v.getPaddingBottom() - v.getPaddingTop();
+            boolean full = resultsScroll.getVisibility() == View.VISIBLE && available < ui.dp(520);
+            web.setVisibility(full ? View.GONE : View.VISIBLE);
+        });
+        addNavigation(root, ui, QuickNavigation.Item.LIBRARY);
         setContentView(root);
         BackCompat.register(this, this::handleBack);
         try {
@@ -193,7 +228,7 @@ public class ZimActivity extends WebReaderActivity {
             }
             TextView error = ui.text(getString(R.string.open_error, f.getName(), e.getMessage()), 14, ui.ink, false);
             error.setPadding(ui.dp(22), ui.dp(15), ui.dp(22), ui.dp(18));
-            root.addView(error);
+            root.addView(error, root.getChildCount() - 1);
         }
         query.setOnEditorActionListener((v, id, ev) -> { search(query.getText().toString()); return true; });
         if (b != null) {
@@ -236,22 +271,45 @@ public class ZimActivity extends WebReaderActivity {
         };
     }
 
-    private void listen(View searchBar) {
-        updateArticle(false);
-        if (articleUrl == null || !voice.button.isShown()) return;
+    private void chooseTextSize() {
+        int current = web.getSettings().getTextZoom();
+        int selected = -1;
+        for (int i = 0; i < AppSettings.TEXT_ZOOMS.length; i++) {
+            if (current == AppSettings.TEXT_ZOOMS[i]) selected = i;
+        }
+        sizeDialog = new android.app.AlertDialog.Builder(this).setTitle(R.string.text_size)
+                .setSingleChoiceItems(R.array.text_sizes, selected, (dialog, i) -> {
+                    int zoom = AppSettings.TEXT_ZOOMS[i];
+                    AppSettings.setTextZoom(this, zoom);
+                    web.getSettings().setTextZoom(zoom);
+                    dialog.dismiss();
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private void setSearchOpen(boolean open) {
+        searchBar.setVisibility(open ? View.VISIBLE : View.GONE);
+        searchToggle.setContentDescription(getString(open ? R.string.close_search : R.string.search_archive));
+    }
+
+    private void closeSearch() {
         hideResults();
-        setContentsOpen(false);
         query.clearFocus();
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(query.getWindowToken(), 0);
-        searchBar.setVisibility(View.GONE);
+        setSearchOpen(false);
+    }
+
+    private void listen() {
+        updateArticle(false);
+        if (articleUrl == null || !voice.button.isShown()) return;
+        closeSearch();
+        setContentsOpen(false);
         spokenUrl = articleUrl;
         VoicePlayer.Request request = voice.begin(R.string.voice_no_text);
         VoiceArticle article = new VoiceArticle(web, spokenUrl, request);
         request.onStop(() -> {
             article.close();
             spokenUrl = null;
-            searchBar.setVisibility(View.VISIBLE);
         });
         article.load();
     }
@@ -267,6 +325,7 @@ public class ZimActivity extends WebReaderActivity {
         if (web == null) return;
         state.putString("article", web.getUrl());
         state.putString("draft", query.getText().toString());
+        state.putBoolean("searchOpen", searchBar.getVisibility() == View.VISIBLE);
         if (resultsScroll.getVisibility() == View.VISIBLE) {
             state.putString("search", submittedQuery);
             state.putInt("resultScroll", resultsScroll.getScrollY());
@@ -379,7 +438,7 @@ public class ZimActivity extends WebReaderActivity {
         result.setGravity(Gravity.CENTER_VERTICAL);
         result.setPadding(ui.dp(4), ui.dp(14), ui.dp(4), ui.dp(14));
         if (path != null) ui.clickable(result, ui.card, 8, v -> {
-            hideResults();
+            closeSearch();
             // A result can itself be a PDF (some archives index their attachments). The WebView can't show one,
             // so hand it to the PDF viewer as a tapped link inside a page would be.
             if (pdf) openPdf(path);
@@ -398,7 +457,7 @@ public class ZimActivity extends WebReaderActivity {
                 Intent pdf = client.read(a -> copyPdf(this, a, archiveFile, path), null);
                 runOnUiThread(() -> {
                     openingPdf = false;
-                    if (pdf != null && !isFinishing() && !isDestroyed()) startActivity(pdf);
+                    if (pdf != null && !isFinishing() && !isDestroyed()) openReader(pdf);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -444,6 +503,7 @@ public class ZimActivity extends WebReaderActivity {
     }
 
     @Override protected void onDestroy() {
+        if (sizeDialog != null) sizeDialog.dismiss();
         if (voice != null) voice.stop();
         searches.cancel();
         worker.shutdownNow();
@@ -468,6 +528,7 @@ public class ZimActivity extends WebReaderActivity {
     }
 
     private void setContentsOpen(boolean open) {
+        if (open) closeSearch();
         contentsOpen = open;
         web.evaluateJavascript("window.arkToggleContents&&window.arkToggleContents(" + open + ")", null);
         contents.setContentDescription(open ? getString(R.string.close_contents) : getString(R.string.contents));
@@ -475,7 +536,7 @@ public class ZimActivity extends WebReaderActivity {
 
     private void handleBack() {
         if (contentsOpen) { setContentsOpen(false); return; }
-        if (resultsScroll.getVisibility() == View.VISIBLE) hideResults();
+        if (searchBar.getVisibility() == View.VISIBLE) closeSearch();
         else if (web.canGoBack()) web.goBack();
         else finish();
     }

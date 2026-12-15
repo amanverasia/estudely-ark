@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="find_offline">ऑफ़लाइन खोजें</string>
+    <plurals name="find_saved">
+        <item quantity="one">सहेजी गई %1$d किताब में खोजें</item>
+        <item quantity="other">सहेजी गई %1$d किताबों में खोजें</item>
+    </plurals>
+    <string name="find_catalogue">बिना इंटरनेट के किताबों की सूची में खोजें</string>
+    <string name="find_hint">किताबें और लेख खोजें</string>
+    <string name="find_catalogue_hint">किताब का नाम खोजें</string>
+    <string name="find_more">सूची में “%1$s” खोजें</string>
+    <string name="find_recent">हाल की खोजें</string>
+    <string name="find_clear">लिखा हुआ मिटाएँ</string>
+    <string name="find_undo">वापस लाएँ</string>
+    <string name="find_results">खोज के नतीजे</string>
+    <string name="close_search">खोज बंद करें</string>
+    <plurals name="find_articles">
+        <item quantity="one">%1$d लेख</item>
+        <item quantity="other">%1$d लेख</item>
+    </plurals>
+    <string name="find_no_matches">सहेजी गई किताबों में कोई नतीजा नहीं मिला।</string>
+    <string name="find_ask_hint">अपनी किताबों के बारे में पूछें</string>
+    <string name="find_ask_detail">जाँची गई किताबों में अंश खोजें</string>
+    <string name="find_questions">सवाल पूछकर देखें</string>
+    <string name="find_private">Ark आपके सवाल सहेजता नहीं है।</string>
+    <string-array name="find_prompts">
+        <item>मानसून में बारिश क्यों होती है?</item>
+        <item>पौधे धूप का इस्तेमाल कैसे करते हैं?</item>
+        <item>सौर ऊर्जा क्या है?</item>
+    </string-array>
+    <string name="tools">टूल</string>
+    <string name="tools_close">टूल बंद करें</string>
+    <string name="tools_map">नक्शा</string>
+    <string name="tools_nearby">आस-पास</string>
+    <string name="tools_saved">बुकमार्क और नोट</string>
+    <string name="tools_backup">पढ़ने के डेटा का बैकअप लें</string>
+    <string name="tools_ready">ऑफ़लाइन तैयार</string>
+    <string name="tools_check">लाइब्रेरी जाँचें</string>
+    <string name="tools_empty">शुरू करें</string>
+    <string name="tools_empty_detail">सहेजने के लिए किताबें चुनें</string>
+    <string name="my_books">मेरी किताबें</string>
+    <string name="start_library">अपनी लाइब्रेरी शुरू करें</string>
+</resources>

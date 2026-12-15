@@ -2,8 +2,6 @@
 <resources>
     <string name="ask_title">Ask Ark</string>
     <string name="ask_experimental">Experimental</string>
-    <string name="ask_intro">Ask a question to find passages in your verified books. Ark searches on this device and keeps no question history.</string>
-    <string name="ask_hint">What would you like to know?</string>
     <string name="ask_action">Find passages</string>
     <string name="ask_tip">Try a short question in English or Hindi. Ark recognises a few common Hindi terms and quotes each book in its original language.</string>
     <string name="ask_prompt">Include a topic and use up to eight keywords.</string>

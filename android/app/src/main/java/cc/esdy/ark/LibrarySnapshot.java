@@ -2,6 +2,7 @@ package cc.esdy.ark;
 
 import android.content.Context;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -13,6 +14,9 @@ import java.util.Set;
 final class LibrarySnapshot {
     /** Keep complete subjects and independently verified books distinct. */
     final List<ModuleCatalog.Module> ready = new ArrayList<>(), books = new ArrayList<>(), incomplete = new ArrayList<>();
+    /** Current readable inventory is separate from verification history, which is needed for repair. */
+    final Readiness files;
+    final List<ModuleCatalog.Module> readableSubjects, readableSingles;
     final Set<String> selected;
     final Map<String, LibraryEngine.State> states = new LinkedHashMap<>();
     final Map<String, Long> done = new HashMap<>();
@@ -45,10 +49,20 @@ final class LibrarySnapshot {
         mobile = engine.mobileDataAllowed();
         sharing = engine.sharingOn();
         uploaded = engine.uploaded();
-        storageAvailable = engine.storageAvailable();
         moving = engine.isMoving() || LibraryMoveService.isRunning();
         recovering = engine.isRecovering();
         moveRecoveryPending = engine.moveNeedsRecovery();
+        File pack = engine.packDir();
+        boolean mounted = !moving && engine.storageAvailable();
+        Readiness inventory = new Readiness(engine.catalog, engine.torrentIndex(), selected, subjects.verified,
+                mounted ? pack : null);
+        storageAvailable = mounted && engine.storageAvailable() && pack.equals(engine.packDir());
+        files = mounted && !storageAvailable
+                ? new Readiness(engine.catalog, engine.torrentIndex(), selected, subjects.verified, null) : inventory;
+        readableSubjects = new ArrayList<>(ready);
+        readableSubjects.removeIf(m -> !files.whole.contains(m.id));
+        readableSingles = new ArrayList<>(books);
+        readableSingles.retainAll(files.books);
         storageName = engine.storageName();
         recoveryMessage = engine.recoveryMessage();
         free = storageAvailable ? engine.allocatableBytes() : 0;
@@ -57,9 +71,9 @@ final class LibrarySnapshot {
         message = engine.latestMessage();
         metrics = engine.metrics();
         recent = ReadingHistory.recent(context, 3);
-        String prefix = engine.packDir().getAbsolutePath() + "/";
+        String prefix = pack.getAbsolutePath() + "/";
         recent.removeIf(entry -> !entry.archivePath.startsWith(prefix)
-                || !engine.catalog.coversBook(subjects.verified, entry.archivePath.substring(prefix.length())));
+                || !files.books.contains(engine.catalog.find(entry.archivePath.substring(prefix.length()))));
     }
 
     boolean hasSaved() { return !books.isEmpty() || !ready.isEmpty(); }

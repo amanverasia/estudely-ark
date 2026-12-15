@@ -25,7 +25,7 @@
     <string name="port_hint">0 for automatic, or 1024–65535</string>
     <string name="port_error">That port is unavailable. Choose another local sharing port or use automatic.</string>
     <string name="cache_size">PDF page cache limit (MiB)</string>
-    <string name="search_count">Maximum library search results</string>
+    <string name="search_count">Maximum article results in Quick Find</string>
     <string name="archive_count">Maximum results in an open archive</string>
     <string name="advanced_detail">Sharing hours use local time and apply to automatic BitTorrent sharing only. The local port takes effect the next time you share with a phone. The PDF cache is also limited to one eighth of available app memory.</string>
     <string name="clear_history">Clear reading history</string>
@@ -67,7 +67,6 @@
     <string name="subjects">Subjects</string>
     <string name="settings">Library settings</string>
     <string name="opening">Opening your library…</string>
-    <string name="bookshelf">Your bookshelf.</string>
     <string name="welcome">A little room for knowledge.</string>
     <string name="welcome_detail">Choose a book or a whole subject. Download it once and keep reading without internet.</string>
     <string name="individual_section">Saved books</string>
@@ -85,12 +84,10 @@
     </plurals>
     <string name="first_subject">Choose your first subject</string>
     <string name="import_drive">Import from USB or SD card</string>
-    <string name="ready_section">Ready when you are</string>
     <string name="all_subjects">All subjects</string>
     <string name="browse_subjects">Browse all subjects</string>
     <string name="next_subject">Find your next subject</string>
     <string name="offline_note">Your saved library works without internet.</string>
-    <string name="search_saved">Search saved archives</string>
     <string name="continue_reading">Continue reading</string>
     <string name="view_downloads">View downloads</string>
     <string name="explore">More to explore.</string>
@@ -103,9 +100,6 @@
     <string name="desc_health">Health books and nursing guides</string>
     <string name="desc_map">Offline streets and place search</string>
     <string name="desc_repair">Repair manuals and practical skills</string>
-    <string name="downloads_heading">Downloads.</string>
-    <string name="downloads_idle">Your library, ready when you are.</string>
-    <string name="downloads_active">A little more knowledge, coming your way.</string>
     <string name="allow_mobile">Mobile data allowed</string>
     <string name="wifi_only">Wi-Fi only</string>
     <string name="pause_all">Pause all</string>
@@ -267,13 +261,11 @@
     <string name="connecting">Connecting…</string>
     <string name="copy_error">Could not copy from that phone</string>
     <string name="import_done">Import finished</string>
-    <string name="search_library">Search library</string>
     <string name="search">Search</string>
-    <string name="search_loading">Looking for saved archives…</string>
-    <string name="search_empty">Download an archive to search its articles. You can search for book titles in the catalogue.</string>
-    <string name="search_prompt">Type a word to search saved archives.</string>
-    <string name="search_error">Could not search saved archives. Try again.</string>
-    <string name="search_stopped">Search stopped. Submit again to search saved archives.</string>
+    <string name="search_loading">Searching saved books…</string>
+    <string name="search_prompt">Search your saved books and articles.</string>
+    <string name="search_error">Could not search your saved books. Try again.</string>
+    <string name="search_stopped">Search stopped. Submit again to search all saved books.</string>
     <string name="check_first">Download and check this subject before reading</string>
     <string name="return_subjects">Return to Subjects to download these files. Your library checks every file before it opens.</string>
     <string name="finding_books">Finding your books…</string>
@@ -302,7 +294,6 @@
     <string name="short_computing">Computing</string>
     <string name="short_health">Health &amp; sanitation</string>
     <string name="short_repair">Repair &amp; practical skills</string>
-    <string name="progress_unavailable">Download progress not yet available</string>
     <string name="cover_computing">The\ncomputing\nlibrary</string>
     <string name="cover_food">Food &amp;\ngrowing</string>
     <string name="cover_health">Health &amp;\nsanitation</string>
@@ -343,10 +334,6 @@
     <plurals name="subject_count">
         <item quantity="one">%1$d subject</item>
         <item quantity="other">%1$d subjects</item>
-    </plurals>
-    <plurals name="subjects_ready">
-        <item quantity="one">%1$d subject ready</item>
-        <item quantity="other">%1$d subjects ready</item>
     </plurals>
     <plurals name="subjects_selected">
         <item quantity="one">%1$d subject selected</item>
@@ -403,7 +390,6 @@
     <string name="storage_to_continue">%1$s is unavailable. Reinsert it to continue; no files were deleted.</string>
     <string name="saved_size">%1$s saved</string>
     <string name="checked_size">%1$s · saved and checked</string>
-    <string name="continue_in">%1$s · continue reading</string>
     <string name="continue_title">Continue reading %1$s in %2$s</string>
     <string name="size_of">%1$s of %2$s</string>
     <string name="available_count">Available · %1$d</string>
@@ -452,8 +438,6 @@
     <string name="setting_value">%1$s: %2$s</string>
     <string name="details">%1$s · %2$s</string>
     <string name="details_three">%1$s · %2$s · %3$s</string>
-    <string name="search_available">Search %1$s. Everything stays on this phone.</string>
-    <string name="search_none">Nothing found in %1$s. Try another word.</string>
     <string name="search_summary">%1$s in %2$s.</string>
     <string name="search_running">Searching archive %1$d of %2$d…</string>
     <string name="open_result">%1$s in %2$s, open</string>

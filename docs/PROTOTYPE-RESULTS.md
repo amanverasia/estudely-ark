@@ -580,3 +580,88 @@ guides were not available for this run.
   the card. After advancing to PDF page 3 and leaving the reader with Back, the page
   survived an app restart and a move back to phone storage. Full checks passed on
   both volumes and Food and growing stayed paused. This did not test a physical card.
+
+## Android Quick Find development build (15 Dec 2026)
+
+- Built the debug app and instrumentation APK with the normal and an isolated debug
+  application ID. All 299 JVM tests passed, with no lint errors. The offline run on
+  Android 16 x86_64 returned `INSTRUMENTATION_CODE: -1`. Its new Quick Find check
+  found the saved Python book and its articles together, and limited `doctor` to the
+  one saved PDF chapter. It used the same two signed v1 fixtures as the Ask Ark checks.
+- On an empty library, `python` opened the prefilled offline catalogue. With the Python
+  ZIM saved, it found the book and eight articles. Opened **General Python FAQ**, changed
+  reading size and used in-archive search to open **Developing with asyncio**. Opening
+  Tools over a scrolled article and tapping outside returned an identical screenshot.
+- **Ask Ark** opened the `asyncio` article. With both books saved, **Search one book**
+  scoped `local traditions` to *Where There Is No Doctor*, chapter 1. The citation
+  opened page 2 of 16. Advanced to page 3, closed Tools, returned to Search and opened
+  the same book by title; it resumed on page 3. Only the ordinary search was present
+  in recent-search preferences. Clear and Undo worked.
+- Checked light and dark mode, Hindi controls, landscape and a 320 dp-wide layout
+  with font scale 1.4. Checked the readiness dashboard, Study, Nearby, bookmarks,
+  backup and the drive picker. An unsaved map opened the download review. Resumed
+  and paused Food and growing in airplane mode; it stayed paused after restart.
+  Removing the test PDF changed the Tools banner from **Ready offline** with two
+  books to **Check library** with one missing file. These were emulator checks.
+
+### Quick Find review and fixes (15–16 Dec 2026)
+
+Three independent reviews covered Search and Ask Ark, reader navigation, and the
+library and downloads. Tested the fixes offline with an isolated debug app on an
+Android 16 x86_64 emulator and the same signed Python ZIM and Doctor PDF fixtures.
+All 302 JVM tests passed. Debug lint reported 0 errors and 32 warnings. The device
+runner returned `INSTRUMENTATION_CODE: -1`.
+
+- The device runner removed and restored the ZIM, then moved the temporary library
+  to emulated external storage and back. An article found before the move resolved
+  to the new file and the original entry. This did not test a physical SD card.
+  During a reserved recheck, **Resume** and **Resume all** kept the queue paused.
+- On screen, `python` reported one book and eight articles in one archive. Checked
+  the English and Hindi labels. `???` returned no matches. JVM checks covered
+  metadata-only title matches, C++ and Hindi digits. Back and Clear input both
+  reset a one-book Ask scope; removing the scoped PDF cleared its citations.
+  The open Tools drawer updated after file removal and restoration over both
+  Search and a reader.
+- Clear and Undo preserved an unsent draft across a theme change. With large text,
+  the catalogue link at the end of search results stayed visible after changing
+  theme and after returning from an article with Android set to destroy stopped
+  activities. Keyboard focus followed the mode switch and bottom tabs.
+- An edited study answer survived cancelling Nearby, switching tabs and opening a
+  download notification. The waiting notification opened Downloads both with Ark
+  running and after its process was killed. While sharing, a refused drive import
+  preserved the open reader and catalogue selection. Repeated PDF and ZIM bookmark
+  jumps left one reader in Android's activity stack; cancelling kept its place.
+- At 320 dp landscape height and 1.45 font scale, the **Developing with asyncio**
+  result was 54 dp high after rotation. In a 320 × 335 dp window at 1.4 font scale, paused
+  speech left 72 dp of the PDF visible. Resizing and stopping kept page 2 selected.
+
+## Android 3.1 signed release checks (16 Dec 2026)
+
+- Built the four APKs and the Play bundle in a clean workspace. All 302 JVM tests
+  passed. Debug and release lint each reported 0 errors and 29 warnings.
+- `apksigner` verified v2 and v3 signatures with the published certificate for all
+  four APKs (3100–3103). With Python 3.12 and `apksigcopier` 1.1.1, copying each
+  signature to the matching unsigned build reproduced the signed APK byte for byte.
+  Native libraries were uncompressed and aligned to 16 KiB. The signed universal
+  APK measured 206,239,038 bytes (206 MB rounded).
+- The signed Play bundle measured 68,638,480 bytes. Its JAR signature verified with
+  the same certificate. All 205 original entries matched; only the three signature
+  files were added. `bundletool` 1.18.3 and the upload dry run verified `cc.esdy.ark`
+  3.1 (3100), minSdk 26, targetSdk 36, no language splits and 425 characters of
+  release notes. The APKs and bundle requested the same 13 permissions as 3.0.
+  All six hardware features were optional.
+- On a fresh Android 16 x86_64 emulator in airplane mode, installed 3.0 (3003)
+  matching the GitHub asset's SHA-256. Imported the signed Python ZIM and chapter 1
+  of *Where There Is No Doctor*, bookmarked `asyncio` and PDF page 3, selected
+  dark mode and paused Food and growing. Restarted the emulator, checked the
+  saved state and installed the signed 3.1 APK (3103) over 3.0. The app ID and
+  first install time were unchanged. Quick Find opened in dark mode with both books.
+- **Continue reading** reopened `asyncio`. Both bookmarks appeared under **Tools →
+  Bookmarks & notes**. Searching for `doctor` and opening the title resumed the PDF
+  on page 3 with its bookmark. `python` returned the book and eight articles in
+  one archive. Opened **General Python FAQ** and returned to the results.
+- **Ask Ark** found `local traditions` and opened page 2 of 16. After a cold restart,
+  recent searches showed `python` and `doctor`, without the question. Clear and Undo
+  worked. Switched to light mode and opened the page 3 bookmark from Tools.
+  **Run full check** verified both books. Offline readiness showed one paused
+  download and no failures after restarting.

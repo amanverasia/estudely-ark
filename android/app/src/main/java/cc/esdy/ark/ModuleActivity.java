@@ -2,7 +2,6 @@ package cc.esdy.ark;
 
 import cc.esdy.ark.ui.ArkUi;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -44,7 +43,6 @@ public class ModuleActivity extends ArkActivity {
 
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
-        ArkUi.edgeToEdge(root);
         LinearLayout toolbar = ui.row();
         toolbar.setPaddingRelative(ui.dp(8), ui.dp(4), ui.dp(16), ui.dp(4));
         toolbar.addView(ui.iconButton("back", getString(R.string.to_library), v -> finish()));
@@ -63,6 +61,7 @@ public class ModuleActivity extends ArkActivity {
         list.setPadding(ui.dp(22), ui.dp(14), ui.dp(22), ui.dp(32));
         scroll.addView(list, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        addNavigation(root, ui, QuickNavigation.Item.LIBRARY);
         setContentView(root);
 
         TextView heading = ui.heading(ui.shortTitle(module), 30);
@@ -248,6 +247,6 @@ public class ModuleActivity extends ArkActivity {
 
     private void open(File file) {
         Class<?> reader = file.getName().endsWith(".pdf") ? PdfActivity.class : ZimActivity.class;
-        startActivity(new Intent(this, reader).putExtra("path", file.getAbsolutePath()));
+        openReader(new Intent(this, reader).putExtra("path", file.getAbsolutePath()));
     }
 }

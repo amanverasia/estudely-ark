@@ -74,8 +74,24 @@ public class ReadinessTest {
         Readiness files = scan(Set.of(SUBJECT), Set.of(SUBJECT), temp.getRoot());
         assertEquals(4, files.selectedBooks);
         assertEquals(1, files.readableBooks());
+        assertEquals(1, files.books.size());
+        assertEquals(BOOK, files.books.get(0).id);
+        assertTrue(files.whole.isEmpty());
         assertEquals(3, files.missingFiles);
         assertEquals(0, files.shareableItems());
+    }
+
+    @Test public void aMissingStandaloneBookCanBeRepairedWithoutChangingVerification() throws IOException {
+        save(BOOK);
+        Path file = save(PDF);
+        Set<String> verified = Set.of(BOOK, PDF);
+        Files.delete(file);
+        Readiness missing = scan(verified, verified, temp.getRoot());
+        assertEquals(1, missing.missingFiles);
+        assertEquals(1, missing.books.size());
+        assertEquals(BOOK, missing.books.get(0).id);
+        save(PDF);
+        assertEquals(2, scan(verified, verified, temp.getRoot()).books.size());
     }
 
     @Test public void mapNeedsVerificationAndEveryViewerAsset() throws IOException {

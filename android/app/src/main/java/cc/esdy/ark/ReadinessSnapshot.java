@@ -42,7 +42,6 @@ final class ReadinessSnapshot {
         }
         boolean mounted = library.storageAvailable && !library.moving && !library.moveRecoveryPending;
         Map<String, Long> index = engine.torrentIndex();
-        Readiness inventory = new Readiness(engine.catalog, index, library.selected, saved, mounted ? pack : null);
         PackImport.Manifest manifest = mounted && !saved.isEmpty() ? checkedManifest(pack, index) : null;
         manifestValid = manifest != null;
         PackImport.Entry tiles = manifestValid ? manifest.entries.get(Readiness.MAP + "/india.pmtiles") : null;
@@ -51,7 +50,7 @@ final class ReadinessSnapshot {
         LibraryStorage.Location location = LibraryStorage.current(app, engine.storageRoot());
         missingCard = location.removable && !location.available;
         available = mounted && engine.storageAvailable() && pack.equals(engine.packDir());
-        files = mounted && !available ? new Readiness(engine.catalog, index, library.selected, saved, null) : inventory;
+        files = mounted && !available ? new Readiness(engine.catalog, index, library.selected, saved, null) : library.files;
         sharing = PackServerService.isRunning();
         apkOnly = !library.hasSaved() && PackServerService.canOfferApk(app);
         seeding = SeedJob.isActive();

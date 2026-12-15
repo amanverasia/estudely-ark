@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="find_offline">Find it offline</string>
+    <plurals name="find_saved">
+        <item quantity="one">Search your saved book</item>
+        <item quantity="other">Search across your %1$d saved books</item>
+    </plurals>
+    <string name="find_catalogue">Search the book catalogue without internet</string>
+    <string name="find_hint">Search books and articles</string>
+    <string name="find_catalogue_hint">Search book titles</string>
+    <string name="find_more">Search the catalogue for “%1$s”</string>
+    <string name="find_recent">Recent searches</string>
+    <string name="find_clear">Clear input</string>
+    <string name="find_undo">Undo</string>
+    <string name="find_results">Search results</string>
+    <string name="close_search">Close search</string>
+    <plurals name="find_articles">
+        <item quantity="one">%1$d article</item>
+        <item quantity="other">%1$d articles</item>
+    </plurals>
+    <string name="find_no_matches">No matches in your saved books.</string>
+    <string name="find_ask_hint">Ask about your books</string>
+    <string name="find_ask_detail">Find passages in your verified books</string>
+    <string name="find_questions">Try a question</string>
+    <string name="find_private">Ark doesn’t save your questions.</string>
+    <string-array name="find_prompts">
+        <item>What brings monsoon rain?</item>
+        <item>How do plants use sunlight?</item>
+        <item>What is solar energy?</item>
+    </string-array>
+    <string name="tools">Tools</string>
+    <string name="tools_close">Close tools</string>
+    <string name="tools_map">Map</string>
+    <string name="tools_nearby">Nearby</string>
+    <string name="tools_saved">Bookmarks &amp; notes</string>
+    <string name="tools_backup">Back up reading data</string>
+    <string name="tools_ready">Ready offline</string>
+    <string name="tools_check">Check library</string>
+    <string name="tools_empty">Get started</string>
+    <string name="tools_empty_detail">Choose books to save</string>
+    <string name="my_books">My books</string>
+    <string name="start_library">Start your library</string>
+</resources>

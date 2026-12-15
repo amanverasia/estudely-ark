@@ -11,6 +11,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.database.Cursor;
@@ -20,6 +21,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.service.notification.StatusBarNotification;
+import android.view.View;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 
@@ -198,6 +200,8 @@ public final class ArkInstrumentation extends Instrumentation {
             NotificationManager manager = app.getSystemService(NotificationManager.class);
             Notification n = waitingNotification(manager);
             check((n.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0, "repeated alerts enabled");
+            check(n.contentIntent.equals(NotificationIntents.downloads(app))
+                    && !n.contentIntent.equals(NotificationIntents.openMainActivity(app)), "wrong notification route");
             n.actions[0].actionIntent.send();
             check(paused.await(5, TimeUnit.SECONDS) && !e.waitingForNetwork() && jobs.getAllPendingJobs().isEmpty(),
                     "notification did not cancel the pending download");
@@ -533,6 +537,7 @@ public final class ArkInstrumentation extends Instrumentation {
         check(state.manifestValid && state.canShare() && state.files.archives == 1 && state.files.pdfs == 1
                 && state.lastFullCheck > 0 && state.files.missingFiles == 0, "wrong readiness after recheck");
         report.append("PASS readiness from signed inventory and user-initiated full check\n");
+        testQuickFind(engine);
         for (String question : Arrays.asList("What is asyncio?", "local traditions", "asyncio क्या है?")) {
             long before = SystemClock.elapsedRealtime();
             AskLibrary.Result answer = AskLibrary.search(app, question, null, () -> false);
@@ -548,6 +553,187 @@ public final class ArkInstrumentation extends Instrumentation {
             report.append("PASS Ask Ark ").append(question).append(" → ").append(hit.page < 0 ? hit.entry : "p. " + (hit.page + 1))
                     .append(" in ").append(ms).append(" ms; process PSS ").append(android.os.Debug.getPss()).append(" KiB\n");
         }
+    }
+
+    private void testQuickFind(LibraryEngine engine) throws Exception {
+        // Run both queues on this instrumentation thread so delivery finishes before each check.
+        LibrarySearchWork work = new LibrarySearchWork(Runnable::run, Runnable::run);
+        LibrarySearch search = new LibrarySearch();
+        class Hits implements LibrarySearch.Results {
+            final List<String> books = new ArrayList<>();
+            final List<String> entries = new ArrayList<>();
+            int total = -1;
+            boolean unavailable;
+            @Override public void titles(List<ModuleCatalog.Module> rows) {
+                for (ModuleCatalog.Module book : rows) books.add(book.id);
+            }
+            @Override public void progress(int position, int count) {}
+            @Override public void group(String book, String title, List<ZimSearch.Result> rows) {
+                if (book.equals(PYTHON)) {
+                    for (ZimSearch.Result row : rows) entries.add(row.path);
+                }
+            }
+            @Override public void finished(int articles, int archives, boolean missing) {
+                total = articles;
+                unavailable = missing;
+            }
+        }
+        Hits python = new Hits();
+        work.start(request -> search.search(app, request, "python", python));
+        check(python.books.equals(Collections.singletonList(PYTHON)) && python.total > 0
+                && python.total == python.entries.size(), "missing saved archive title or Python articles");
+        Hits doctor = new Hits();
+        work.start(request -> search.search(app, request, "doctor", doctor));
+        check(doctor.total == 0 && !doctor.unavailable && doctor.books.equals(Collections.singletonList(DOCTOR)),
+                "Quick Find included unsaved chapters or skipped the saved PDF");
+        Hits alias = new Hits();
+        work.start(request -> search.search(app, request, "Python Docs", alias));
+        check(alias.total >= 0 && alias.books.equals(Collections.singletonList(PYTHON)), "missing or repeated embedded title");
+        Hits punctuation = new Hits();
+        work.start(request -> search.search(app, request, "???", punctuation));
+        check(punctuation.total == 0 && !punctuation.unavailable && punctuation.books.isEmpty(),
+                "punctuation listed all saved books");
+        report.append("PASS Quick Find: archive title and articles together, PDF limited to the saved chapter\n");
+
+        File archive = engine.readableBook(PYTHON);
+        File away = new File(root, "removed.zim");
+        String entry = python.entries.get(0);
+        Files.move(archive.toPath(), away.toPath());
+        LibrarySnapshot partial;
+        try {
+            Hits missing = new Hits();
+            work.start(request -> search.search(app, request, "python", missing));
+            partial = new LibrarySnapshot(app, engine);
+            check(missing.unavailable && missing.books.isEmpty() && partial.files.books.size() == 1
+                    && partial.files.missingFiles == 1 && engine.isBookVerified(PYTHON), "false search miss");
+            check(LibrarySearch.reader(app, PYTHON, entry) == null, "opened an obsolete archive");
+            AskLibrary.Result limited = AskLibrary.search(app, "asyncio", PYTHON, () -> false);
+            check(limited.error == R.string.ask_unavailable && !limited.books.containsKey(PYTHON),
+                    "missing archive in scope picker");
+        } finally {
+            Files.move(away.toPath(), archive.toPath());
+        }
+        Intent reader = LibrarySearch.reader(app, PYTHON, entry);
+        check(reader != null && archive.getAbsolutePath().equals(reader.getStringExtra("path"))
+                && entry.equals(reader.getStringExtra("entry")), "lost entry on reopening the archive");
+        report.append("PASS Quick Find: metadata, punctuation, missing file, Ask scope and article resolution\n");
+        testMovedResult(engine, archive, entry);
+        testSearchScreen(engine, partial, new LibrarySnapshot(app, engine));
+    }
+
+    private void testMovedResult(LibraryEngine engine, File original, String entry) throws Exception {
+        // Use two disposable app directories, without requiring a removable card.
+        File cache = app.getExternalCacheDir();
+        long required = LibraryMover.MARGIN_BYTES + LibraryMover.treeSize(engine.packDir());
+        if (cache == null || Math.min(root.getUsableSpace(), cache.getUsableSpace()) < required) {
+            report.append("SKIP search after move: no external cache or insufficient free space\n");
+            return;
+        }
+        File target = Files.createTempDirectory(cache.toPath(), "ark-move-").toFile();
+        LibraryMover.Progress progress = new LibraryMover.Progress() {
+            @Override public void update(long done, long total) {}
+            @Override public boolean cancelled() { return false; }
+        };
+        try {
+            engine.moveLibrary(target, progress);
+            Intent moved = LibrarySearch.reader(app, PYTHON, entry);
+            File current = engine.readableBook(PYTHON);
+            check(!original.exists() && current != null && moved != null
+                    && current.getAbsolutePath().equals(moved.getStringExtra("path"))
+                    && entry.equals(moved.getStringExtra("entry")), "article still points to previous storage");
+            engine.moveLibrary(root, progress);
+            check(original.equals(engine.readableBook(PYTHON)), "return move lost the archive");
+            report.append("PASS pre-move article result resolved on emulated external storage and library moved back\n");
+        } finally {
+            remove(target);
+        }
+    }
+
+    private void testSearchScreen(LibraryEngine engine, LibrarySnapshot partial, LibrarySnapshot full) {
+        QuickFind.Session session = new QuickFind.Session();
+        session.draft = "python";
+        session.submitted = true;
+        session.scrollY = 300;
+        session.undo = Collections.singletonList("cleared term");
+        Bundle state = new Bundle();
+        session.save(state);
+        QuickFind.Session restored = QuickFind.Session.restore(state);
+        check(restored.submitted && restored.draft.equals("python") && restored.scrollY == 300
+                && restored.undo == null, "ordinary search state lost or cleared history persisted");
+        session.asking = true;
+        session.draft = "local traditions";
+        session.focus = DOCTOR;
+        state.clear();
+        session.save(state);
+        check(state.isEmpty(), "private question saved to an activity bundle");
+
+        Set<String> original = engine.selected();
+        boolean originallyPaused = engine.pausedByUser();
+        String food = "Core/03-Food-and-Growing", education = "Core/06-Education-and-Books";
+        engine.addSelected(new java.util.HashSet<>(Arrays.asList(food, education)));
+        engine.setPausedByUser(true);
+        Set<String> selected = engine.selected(), verified = engine.verified(), paused = engine.pausedModules();
+        LibraryRecheck.Job checkJob = engine.beginRecheck();
+        check(checkJob != null, "could not reserve recheck");
+        MainActivity host = (MainActivity) startActivitySync(new Intent(app, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setAction("cc.esdy.ark.SHOW_DOWNLOADS"));
+        LibraryWork jobs = new LibraryWork();
+        try {
+            clickDownloadControl(host, host.getString(R.string.resume_subject, engine.catalog.find(food).title(host)));
+            check(selected.equals(engine.selected()) && verified.equals(engine.verified())
+                    && paused.equals(engine.pausedModules()) && engine.pausedByUser() && !engine.waitingForNetwork(),
+                    "blocked Resume rewrote queue");
+            engine.setModulePaused(food, true);
+            engine.setModulePaused(education, true);
+            Set<String> allPaused = engine.pausedModules();
+            runOnMainSync(host::requestSnapshot);
+            clickDownloadControl(host, host.getString(R.string.resume_all));
+            check(allPaused.size() == 2 && allPaused.equals(engine.pausedModules()) && engine.pausedByUser()
+                    && !engine.waitingForNetwork(), "blocked Resume all cleared individual pauses");
+            // Use temporary preferences; never put fixture searches into the installed app's history.
+            runOnMainSync(() -> {
+                QuickFind find = new QuickFind(host, new cc.esdy.ark.ui.ArkUi(host), prefs,
+                        new android.widget.ScrollView(host), session, jobs);
+                try {
+                    find.update(partial);
+                    find.update(full);
+                    check(find.showingResults() && session.submitted && DOCTOR.equals(session.focus),
+                            "verification dismissed scoped search");
+                    find.pause();
+                    find.update(full);
+                    check(session.submitted && DOCTOR.equals(session.focus), "lifecycle stop cancelled submission");
+                    check(find.home() && session.focus == null && !session.submitted, "hidden single-book filter");
+                } finally { find.close(); }
+            });
+            report.append("PASS download notification tab, blocked Resume and Resume all, scoped search, new book and private restoration\n");
+        } finally {
+            runOnMainSync(host::finish);
+            jobs.shutdownNow();
+            checkJob.cancel();
+            engine.setSelected(original);
+            engine.setPausedByUser(originallyPaused);
+        }
+    }
+
+    private void clickDownloadControl(MainActivity host, String label) {
+        long until = SystemClock.elapsedRealtime() + 5000;
+        boolean[] clicked = {false};
+        do {
+            runOnMainSync(() -> {
+                ArrayList<View> views = new ArrayList<>();
+                host.getWindow().getDecorView().findViewsWithText(views, label,
+                        View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION | View.FIND_VIEWS_WITH_TEXT);
+                for (View view : views) {
+                    if (view.isClickable() && view.isShown() && view.performClick()) {
+                        clicked[0] = true;
+                        return;
+                    }
+                }
+            });
+            if (clicked[0]) return;
+            SystemClock.sleep(50);
+        } while (SystemClock.elapsedRealtime() < until);
+        throw new AssertionError("Downloads control not found: " + label);
     }
 
     private void testSpeech(Locale language, String text) throws Exception {

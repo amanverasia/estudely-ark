@@ -1,5 +1,12 @@
 # Ark Android design shortlist
 
+## Selected after 3.0 — Quick Find
+
+On 15 December 2026 Aman chose [Quick Find](ark-quick-find/index.html) with
+option A's bottom drawer. Keep A's white and blue light mode, and use the
+Basecamp deep green and lime palette for dark mode. Both use the same bottom
+bar: Search, Library, Downloads, Tools. Map, Study and Nearby live inside Tools.
+
 ## Initial directions retained
 
 02 Field Notes, 03 Reading Room, 04 Signal, 05 Hearth, 07 Index, 10 Slate.

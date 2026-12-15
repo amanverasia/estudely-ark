@@ -227,7 +227,7 @@ public class BookmarksActivity extends ArkActivity {
     }
 
     /** Both bookmarks and study cards resolve the exact place against the current verified pack, on demand. */
-    static void openSource(Activity owner, Bookmark mark, LibrarySearchWork opening, Consumer<String> status) {
+    static void openSource(ArkActivity owner, Bookmark mark, LibrarySearchWork opening, Consumer<String> status) {
         status.accept(mark.page >= 0 && !mark.entry.isEmpty() ? owner.getString(R.string.pdf_loading) : null);
         opening.start(request -> {
             LibraryEngine engine = LibraryEngine.get(owner);
@@ -246,7 +246,10 @@ public class BookmarksActivity extends ArkActivity {
                 if (reader != null && pack.equals(engine.packDir()) && engine.storageAvailable() && engine.isBookVerified(mark.path)) {
                     request.post(() -> {
                         status.accept(null);
-                        owner.startActivity(reader);
+                        if (owner instanceof BookmarksActivity && owner.getCallingActivity() != null) {
+                            owner.setResult(RESULT_OK, reader);
+                            owner.finish();
+                        } else owner.openReader(reader);
                     });
                     return;
                 }

@@ -275,6 +275,14 @@ public class PdfActivity extends ArkActivity {
         next.setBackground(ui.ripple(ui.soft, 12));
         controls.addView(next);
         root.addView(controls);
+        addNavigation(root, ui, QuickNavigation.Item.LIBRARY);
+        root.addOnLayoutChangeListener((v, l, t, r, bottom, ol, ot, or, ob) -> {
+            // In a short split window the transport row replaces the page buttons.
+            // Keep the ListView in place so stopping speech doesn't reset the page.
+            int available = bottom - t - v.getPaddingTop() - v.getPaddingBottom();
+            boolean listening = voice.panel.getVisibility() == View.VISIBLE;
+            controls.setVisibility(listening && available < ui.dp(400) ? View.GONE : View.VISIBLE);
+        });
         pages.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView view, int state) {
                 if (state == SCROLL_STATE_TOUCH_SCROLL) jumpTarget = -1;
