@@ -1,0 +1,1 @@
+Ark is smaller to download. Open a finished book while others are still downloading. If a chapter fails a check, you can keep reading the ones that passed. Drive imports keep books already checked if the copy stops. This update also improves backup recovery, PDF zoom, offline map search and Ask Ark citations. Your existing library works with this update.

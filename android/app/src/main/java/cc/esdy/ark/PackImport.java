@@ -34,8 +34,8 @@ import java.util.Set;
  * <p>The manifest and its signature are read once into memory and the signature is checked against the key
  * built into the app ({@link SshSig#releaseKey()}); the folder's own {@code KEYS/} is never trusted. The signed
  * list must describe exactly this app's pack (same paths, same sizes as the bundled torrent). Nothing on the
- * source is ever written or deleted, and every destination file is written as {@code .part}, hashed, synced,
- * read back, hashed again and only then renamed into place. An interrupted phone copy can reuse a
+ * source is ever written or deleted. Drive copies use {@code .import.part}, separate from web downloads.
+ * New files are hashed, synced, read back, hashed again and only then renamed into place. A phone can reuse a
  * prefix bound to the same signed entry, even after re-pairing with a different phone.
  *
  * <p>Pure Java on purpose (no Android types) so the whole flow is unit-testable with a file-backed
@@ -44,6 +44,7 @@ import java.util.Set;
 final class PackImport {
     static final int MAX_MANIFEST_BYTES = 8 << 20, MAX_SIG_BYTES = 64 << 10, MAX_ENTRIES = 20_000;
     private static final int CHUNK = 1 << 20;
+    static final String IMPORT_PART = ".import.part";
 
     /** One row of MANIFEST.tsv: pack-relative path, exact size, expected SHA-256 (lowercase hex). */
     static final class Entry {
@@ -90,6 +91,7 @@ final class PackImport {
     static final class SubjectPlan {
         final ModuleCatalog.Module module;
         final List<Entry> files = new ArrayList<>();
+        private final Set<String> newBooks = new HashSet<>();
         Status status = Status.NEW;
         long sourceBytes, missingBytes, partialBytes;
         int presentFiles;
@@ -118,7 +120,7 @@ final class PackImport {
 
     static final class Summary {
         int imported, alreadySaved, failed;
-        boolean cancelled, lowStorage;
+        boolean cancelled, lowStorage, repeatedMismatch;
         long bytes;
     }
 
@@ -134,7 +136,7 @@ final class PackImport {
         boolean exists(String rel) throws IOException;
     }
 
-    /** Called after every file of a subject is durably in place. */
+    /** Called for a durable independent book or a complete subject, after installing the signed metadata. */
     interface Sink {
         void markImported(Set<String> ids) throws IOException;
     }
@@ -288,9 +290,10 @@ final class PackImport {
                 boolean present = SubjectFiles.readable(packDir, e.path, e.bytes) != null;
                 long partial = present || partials == null ? 0 : partials.available(e);
                 p.add(e, present, partial);
-                if (partials == null) continue;
                 ModuleCatalog.Module book = catalog.find(e.path);
                 if (book == null || !book.isBook()) continue;
+                if (!verified.contains(module.id) && !verified.contains(book.id)) p.newBooks.add(book.id);
+                if (partials == null) continue;
                 SubjectPlan child = new SubjectPlan(book);
                 child.add(e, present, partial);
                 child.classify(verified);
@@ -353,7 +356,7 @@ final class PackImport {
             copy.checkStopped();
             if (partials != null) partials.prune(m, plans);
             int mismatches = 0;
-            boolean aborted = false;
+            boolean aborted = false, manifestReady = false;
             for (SubjectPlan plan : plans) {
                 copy.checkStopped();
                 if (plan.status == Status.ALREADY_SAVED) {
@@ -365,33 +368,45 @@ final class PackImport {
                     continue;
                 }
                 progress.subject(plan.module.id, plan.status);
+                int before = summary.imported;
+                boolean publishing = false;
                 try {
-                    for (Entry e : plan.files) {
+                    for (int i = 0; i < plan.files.size(); i++) {
+                        Entry e = plan.files.get(i);
                         copy.copyFile(e, plan.module.id);
                         summary.bytes += e.bytes;
+                        // Checkpoint independent books before starting the next file. The final subject
+                        // commit folds them away. Map assets never have individual catalogue IDs.
+                        boolean complete = i == plan.files.size() - 1;
+                        if (!complete && !plan.newBooks.contains(e.path)) continue;
+                        copy.checkStopped();
+                        publishing = true;
+                        if (!manifestReady) {
+                            writeManifestFiles(m, packDir);
+                            manifestReady = true;
+                            copy.checkStopped();
+                        }
+                        sink.markImported(java.util.Collections.singleton(complete ? plan.module.id : e.path));
+                        publishing = false;
+                        // Count a completed selection once, or just the books saved before a stop.
+                        summary.imported = complete ? before + 1 : summary.imported + 1;
                     }
-                    copy.checkStopped();
-                    writeManifestFiles(m, packDir);
-                    copy.checkStopped();
-                    sink.markImported(java.util.Collections.singleton(plan.module.id));
-                    summary.imported++;
                 } catch (HashMismatchException e) {
                     copy.checkStopped();
                     mismatches++;
                     summary.failed++;
                     if (mismatches >= 2) {
-                        if (partials == null)
-                            throw new IOException("Two files did not match their SHA-256; the drive may be damaged. Import stopped.", e);
+                        // Return the existing summary: earlier books have already been committed.
+                        summary.repeatedMismatch = true;
                         aborted = true;
                     }
                 } catch (IOException e) {
                     copy.checkStopped(); // disconnect() can unblock a read after a stop request
                     summary.failed++;
-                    if (partials != null) {
-                        // An expired session mustn't time out again for every selected book.
-                        summary.lowStorage = e instanceof LowStorage || packDir.getUsableSpace() < LibraryMover.MARGIN_BYTES;
-                        aborted = true;
-                    }
+                    summary.lowStorage = e instanceof LowStorage
+                            || (packDir.isDirectory() && packDir.getUsableSpace() < LibraryMover.MARGIN_BYTES);
+                    // A failed library commit, insufficient space or an expired phone session affects all picks.
+                    aborted = publishing || summary.lowStorage || partials != null;
                 }
             }
         } catch (InterruptedException stop) {
@@ -404,6 +419,10 @@ final class PackImport {
     }
 
     private static final class LowStorage extends IOException {}
+
+    private static void checkSpace(File packDir, long remaining) throws LowStorage {
+        if (remaining > packDir.getUsableSpace() - LibraryMover.MARGIN_BYTES) throw new LowStorage();
+    }
 
     /** One buffer per job, including prefix hashing, local adoption and read-back. */
     private static final class FileCopy {
@@ -423,11 +442,6 @@ final class PackImport {
         void checkStopped() throws InterruptedException {
             if (progress.cancelled() || progress.interrupted() || Thread.currentThread().isInterrupted())
                 throw new InterruptedException();
-        }
-
-        private void checkSpace(long remaining) throws LowStorage {
-            if (partials != null && remaining > packDir.getUsableSpace() - LibraryMover.MARGIN_BYTES)
-                throw new LowStorage();
         }
 
         private MessageDigest hash(File file, long expected) throws IOException, InterruptedException {
@@ -459,14 +473,17 @@ final class PackImport {
             if (sourceSize != -1 && sourceSize != e.bytes) throw new IOException("Unexpected source size");
             File parent = target.getParentFile();
             if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) throw new IOException("Cannot create folder");
-            File part = partials != null ? partials.prepare(e) : new File(parent, target.getName() + ".part");
+            File part = partials != null ? partials.prepare(e) : new File(parent, target.getName() + IMPORT_PART);
             checkContained(packDir, part);
             try {
+                // A drive never resumes an unverified prefix. Reclaim only our own interrupted stage.
+                if (partials == null) Files.deleteIfExists(part.toPath());
                 transfer(e, id, part);
                 // Check the actual disk contents independently of the bytes hashed as they arrived.
                 if (!hex(hash(part, e.bytes).digest()).equals(e.sha256))
                     throw new HashMismatchException("File changed while being written");
                 checkStopped();
+                checkSpace(packDir, 0);
                 // Fail closed if this volume cannot replace atomically; never delete the old target first.
                 Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 LibraryMover.syncDirectory(parent);
@@ -482,7 +499,8 @@ final class PackImport {
             long offset = partials == null ? 0 : part.length();
             while (true) {
                 checkStopped();
-                checkSpace(e.bytes - offset);
+                // A same-length damaged target was free in the preview but needs a full replacement.
+                checkSpace(packDir, e.bytes - offset);
                 // Hash before connecting; a multi-GB prefix may take longer than a socket timeout.
                 MessageDigest md = offset > 0 ? hash(part, offset) : sha256();
                 checkStopped();
@@ -517,28 +535,28 @@ final class PackImport {
 
         private void stream(Entry e, String id, long done, InputStream in, OutputStream out, MessageDigest md)
                 throws IOException, InterruptedException {
-            long checked = done;
+            long nextCheck = done;
             while (true) {
                 checkStopped();
                 int n = in.read(buffer);
                 if (n <= 0) break;
                 checkStopped();
                 if (n > e.bytes - done) throw new HashMismatchException("Source longer than expected");
+                if (done >= nextCheck) {
+                    checkSpace(packDir, e.bytes - done);
+                    nextCheck = done + (partials == null ? CHUNK : 32L * CHUNK);
+                }
                 md.update(buffer, 0, n);
                 out.write(buffer, 0, n);
                 done += n;
                 progress.file(id, e.path, done, e.bytes);
-                if (done - checked >= 32L * CHUNK) {
-                    checkSpace(e.bytes - done);
-                    checked = done;
-                }
             }
             if (done != e.bytes) throw new IOException("Source ended early");
         }
     }
 
     /** Persists the verified manifest and signature into {@code packDir} so sharing and re-checks work offline. */
-    private static void writeManifestFiles(Manifest m, File packDir) throws IOException {
+    static void writeManifestFiles(Manifest m, File packDir) throws IOException {
         writeAtomic(packDir, "MANIFEST.tsv", m.bytes);
         writeAtomic(packDir, "MANIFEST.tsv.sig", m.signature.getBytes(StandardCharsets.US_ASCII));
     }
@@ -549,8 +567,9 @@ final class PackImport {
         checkContained(packDir, target);
         if (target.isFile() && target.length() == content.length
                 && java.util.Arrays.equals(Files.readAllBytes(target.toPath()), content)) return;
-        File part = new File(packDir, name + ".import.part");
+        File part = new File(packDir, name + IMPORT_PART);
         checkContained(packDir, part);
+        checkSpace(packDir, content.length);
         try {
             try (FileChannel out = FileChannel.open(part.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                     StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)) {

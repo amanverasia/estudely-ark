@@ -630,6 +630,7 @@ final class QuickFind implements LibrarySearch.Results {
         setBusy(false);
         if (answer.error != 0) { pendingScroll = 0; status.setText(answer.error); return; }
         status.setText(answer.hits.isEmpty() ? R.string.ask_insufficient : R.string.ask_passages);
+        if (answer.timedOut) ui.add(matches, ui.text(host.getString(R.string.ask_partial), 12, ui.muted, false), 6);
         ui.add(matches, ui.text(host.getString(R.string.ask_coverage, answer.articles, answer.pages), 12, ui.muted, false), 6);
         for (AskEvidence.Hit hit : answer.hits) {
             String source = host.getString(R.string.details, hit.title,

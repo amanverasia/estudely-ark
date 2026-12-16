@@ -26,8 +26,8 @@ It does not translate or generate an answer.
   It does not read notes, highlights, unsaved files, peers or other apps. PDFBox may use
   temporary private cache space under the reader's existing limits.
 - `AskLibrary.search(context, question, focus, cancelled)` runs off the UI thread. `focus`
-  is `null` or a catalogue-relative book ID. Enumerate `catalog.booksIn(engine.verified())`
-  for whole subjects and individual books. Resolve with `readableBook` before reading,
+  is `null` or a catalogue-relative book ID. The post-3.1 development build narrows a focused
+  question to that verified book before probing storage. Resolve with `readableBook` before reading,
   before returning evidence and again on a citation tap. This uses Ark's saved verification
   state and current path, size and storage checks; it does not rehash every book per question.
 - `AskLibrary.reader(context, hit)` returns `null` if the book is no longer readable.
@@ -41,6 +41,8 @@ One worker searches one book at a time. Editing the question, tapping Cancel, re
 search or leaving the screen invalidates queued callbacks and interrupts the worker. The
 12-second budget is cooperative: a native call, PDF extraction or storage read already in
 progress can finish later. Handles are closed on that worker, including on cancellation.
+The development build reports a deadline separately from unreadable storage, keeps completed
+passages, and excludes hidden panels and search controls such as the Water Treatment home page.
 
 | Stage | Implemented bound and trade-off |
 | --- | --- |

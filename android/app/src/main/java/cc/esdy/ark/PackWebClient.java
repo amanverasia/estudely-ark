@@ -1,5 +1,6 @@
 package cc.esdy.ark;
 
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -12,6 +13,7 @@ import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Serves files from the pack folder to a WebView at https://pack.ark.local/<path>, with HTTP Range support
@@ -124,6 +126,13 @@ public final class PackWebClient extends WebViewClient {
 
     /** Called when a page links back to the desktop pack's START-HERE page, which the app replaces. */
     public Runnable onHome;
+    Consumer<WebView> onRendererGone;
+
+    @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        if (onRendererGone == null) return false;
+        onRendererGone.accept(view);
+        return true;
+    }
 
     @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
         String path = req.getUrl().getPath();

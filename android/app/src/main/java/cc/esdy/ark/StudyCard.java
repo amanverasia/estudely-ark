@@ -61,6 +61,8 @@ final class StudyCard {
         return lastReview == null || today.isBefore(lastReview) || !today.isBefore(nextReview());
     }
 
+    boolean missedOn(LocalDate day) { return interval == 0 && day.equals(lastReview); }
+
     LocalDate nextReview() { return lastReview.plusDays(interval); }
 
     int nextInterval() { return Math.min(MAX_INTERVAL, Math.max(1, interval * 2)); }

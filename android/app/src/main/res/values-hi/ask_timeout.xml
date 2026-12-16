@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_timeout">खोज का समय खत्म हो गया। छोटा सवाल पूछें या एक बार में एक किताब में खोजें।</string>
+    <string name="ask_partial">समय सीमा पूरी हो गई। अब तक मिले अंश दिखाए जा रहे हैं।</string>
+</resources>

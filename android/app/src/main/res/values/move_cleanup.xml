@@ -1,0 +1,3 @@
+<resources>
+    <string name="move_cleanup_deferred">Your checked library is ready to read. Reinsert the original SD card and open Storage to finish cleanup before changing files.</string>
+</resources>

@@ -16,7 +16,6 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
-import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
 
 import java.io.File;
@@ -118,6 +117,7 @@ public class BookmarksActivity extends ArkActivity {
     }
 
     private void reload() {
+        BookmarkCapacity.prepare(this);
         lists = Bookmarks.lists(this);
         if (currentList != null && !lists.containsKey(currentList)) currentList = null;
         String label = currentList == null ? getString(R.string.bookmarks_all) : currentList;
@@ -267,8 +267,7 @@ public class BookmarksActivity extends ArkActivity {
             return new Intent(owner, PdfActivity.class).putExtra("path", file.getAbsolutePath())
                     .putExtra(PdfActivity.BOOKMARK_PAGE, mark.page);
         }
-        new JNIKiwix(owner.getApplicationContext());
-        Archive archive = new Archive(file.getAbsolutePath());
+        Archive archive = ZimArchives.open(file);
         try {
             Intent pdf = ZimActivity.copyPdf(owner, archive, file, mark.entry);
             return pdf == null ? null : pdf.putExtra(PdfActivity.BOOKMARK_PAGE, mark.page);

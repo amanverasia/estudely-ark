@@ -16,10 +16,14 @@ final class AppSettings {
     }
 
     static String theme(Context c) { return prefs(c).getString("theme", SYSTEM); }
-    static void setTheme(Context c, String theme) { prefs(c).edit().putString("theme", theme).apply(); }
+    static void setTheme(Context c, String theme) {
+        synchronized (ReadingHistory.class) { prefs(c).edit().putString("theme", theme).apply(); }
+    }
 
     static int textZoom(Context c) { return prefs(c).getInt("textZoom", 100); }
-    static void setTextZoom(Context c, int zoom) { prefs(c).edit().putInt("textZoom", zoom).apply(); }
+    static void setTextZoom(Context c, int zoom) {
+        synchronized (ReadingHistory.class) { prefs(c).edit().putInt("textZoom", zoom).apply(); }
+    }
 
     static boolean dht(Context c) { return prefs(c).getBoolean("dht", true); }
     static void setDht(Context c, boolean enabled) { prefs(c).edit().putBoolean("dht", enabled).apply(); }
@@ -48,7 +52,9 @@ final class AppSettings {
             return fallback;
         }
 
-        void select(Context c, int index) { prefs(c).edit().putInt(key, choices[index]).apply(); }
+        void select(Context c, int index) {
+            synchronized (ReadingHistory.class) { prefs(c).edit().putInt(key, choices[index]).apply(); }
+        }
     }
 
     static boolean inSeedWindow(int window, int hour) {

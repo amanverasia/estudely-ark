@@ -35,6 +35,10 @@
     <string name="cleared">Reading positions cleared.</string>
     <string name="remove_several">Remove several items</string>
     <string name="remove_confirm">Remove these items from this phone?</string>
+    <string name="removal_changed">The library changed. Nothing was removed. Review your selection again.</string>
+    <string name="stage_size">Temporary web and drive copies: %1$s</string>
+    <string name="stage_discard">Remove temporary copies</string>
+    <string name="stage_detail">Remove unfinished web and drive copies? Web transfers may need to restart. Saved books and phone-to-phone copies will stay.</string>
     <string name="remove_some_failed">Removed %1$d of %2$s. Check storage and try again.</string>
     <plurals name="remove_summary">
         <item quantity="one">Removed %1$d item.</item>
@@ -229,8 +233,7 @@
     <string name="status_present">on this phone, not checked yet</string>
     <string name="status_saved">already saved</string>
     <string name="status_missing">missing on this drive</string>
-    <string name="this_drive">this drive</string>
-    <string name="nothing_import">Nothing to import</string>
+    <string name="review_unavailable">Unavailable · Check library</string>
     <string name="select_new">Select all new</string>
     <string name="import_action">Import</string>
     <string name="select_subject">Choose at least one subject.</string>
@@ -422,8 +425,6 @@
     <string name="in_use">in use</string>
     <string name="move_question">Move library to %1$s?</string>
     <string name="move_start_error">Could not start the move: %1$s</string>
-    <string name="source_empty">No Estudely Ark subjects were found on %1$s.</string>
-    <string name="source_incomplete">No subject is complete on %1$s. Only whole subjects can be copied, so finish or check them there first.</string>
     <string name="copy_size">%1$s to copy</string>
     <string name="free_size">%1$s free</string>
     <string name="from_source">Import from %1$s</string>

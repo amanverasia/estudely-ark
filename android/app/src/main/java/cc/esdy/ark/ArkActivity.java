@@ -12,8 +12,12 @@ public abstract class ArkActivity extends Activity {
     private static final String KEEP_PARENT = "keepReaderParent";
     private static final int PICK_BOOKMARK = 81;
     QuickNavigation navigation;
+    private String appliedTheme;
 
-    @Override protected void attachBaseContext(Context base) { super.attachBaseContext(AppSettings.apply(base)); }
+    @Override protected void attachBaseContext(Context base) {
+        appliedTheme = AppSettings.theme(base);
+        super.attachBaseContext(AppSettings.apply(base));
+    }
 
     void addNavigation(LinearLayout root, ArkUi ui, QuickNavigation.Item tab) {
         navigation = new QuickNavigation(this, ui, root, tab);
@@ -48,6 +52,10 @@ public abstract class ArkActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (!appliedTheme.equals(AppSettings.theme(this)) && !isFinishing()) {
+            recreate();
+            return;
+        }
         if (navigation != null) navigation.resume();
     }
 

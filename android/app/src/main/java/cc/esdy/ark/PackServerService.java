@@ -259,8 +259,6 @@ public class PackServerService extends Service {
             if (apk != null && !apk.isFile()) throw new IOException("This installation cannot be shared");
             byte[] manifest = readAsset("MANIFEST.tsv", PackImport.MAX_MANIFEST_BYTES);
             byte[] signature = readAsset("MANIFEST.tsv.sig", PackImport.MAX_SIG_BYTES);
-            if (files.keySet().stream().anyMatch(path -> path.endsWith(".zim")))
-                new org.kiwix.libkiwix.JNIKiwix(getApplicationContext());
             List<LocalAddress.Candidate> found = localAddresses(this);
             if (Thread.currentThread().isInterrupted()) return;
             PackServer opened = new PackServer(AppSettings.sharingPort(this), files, manifest, signature, givenCode, apk, this);

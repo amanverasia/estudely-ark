@@ -52,6 +52,7 @@ public final class BookCatalogActivity extends ArkActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final LibrarySearchWork work = new LibrarySearchWork(worker, callback ->
             runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) callback.run(); }));
+    private final LibrarySearchWork inventory = new LibrarySearchWork(worker, this::runOnUiThread);
     private final BookAdapter adapter = new BookAdapter();
 
     private ArkUi ui;
@@ -74,7 +75,7 @@ public final class BookCatalogActivity extends ArkActivity {
     private ListView list;
     private AlertDialog filterDialog;
     private final Consumer<String> listener = message -> runOnUiThread(() -> {
-        if (active) refresh();
+        if (active) scanInventory();
     });
 
     @Override protected void onCreate(Bundle state) {
@@ -298,7 +299,8 @@ public final class BookCatalogActivity extends ArkActivity {
                     long bytes = 0;
                     for (String path : ModuleCatalog.ALWAYS) bytes += files.getOrDefault(path, 0L);
                     String metadata = ArkUi.gb(bytes);
-                    request.post(() -> loaded(library, index, metadata));
+                    Set<String> readable = readableIds(library);
+                    request.post(() -> loaded(library, index, metadata, readable));
                     return;
                 }
             } catch (RuntimeException e) {
@@ -311,11 +313,12 @@ public final class BookCatalogActivity extends ArkActivity {
         });
     }
 
-    private void loaded(LibraryEngine library, BookCatalog index, String metadata) {
+    private void loaded(LibraryEngine library, BookCatalog index, String metadata, Set<String> readable) {
         engine = library;
         books = index;
         cart = new BookCatalogUiCart(books);
         cart.refresh(engine.verified(), engine.selected());
+        cart.inventory(readable);
         if (restoredIds != null) cart.replace(restoredIds);
         restoredIds = null;
         if (active) engine.addListener(listener);
@@ -402,6 +405,31 @@ public final class BookCatalogActivity extends ArkActivity {
         if (cart != null && cart.refresh(engine.verified(), engine.selected())) render();
     }
 
+    private static Set<String> readableIds(LibraryEngine engine) {
+        LibraryEngine.Subjects subjects = engine.subjects();
+        Set<String> ids = new java.util.HashSet<>();
+        if (!engine.storageAvailable()) return ids;
+        Readiness files = new Readiness(engine.catalog, engine.torrentIndex(), subjects.selected,
+                subjects.verified, subjects.pack);
+        if (engine.storageAvailable() && subjects.pack.equals(engine.packDir())) {
+            for (ModuleCatalog.Module book : files.books) ids.add(book.id);
+            if (files.map == Readiness.MapState.AVAILABLE) ids.add(Readiness.MAP);
+        }
+        return ids;
+    }
+
+    private void scanInventory() {
+        if (cart == null) return;
+        inventory.start(request -> {
+            Set<String> readable = readableIds(engine);
+            request.post(() -> {
+                if (!active || isFinishing() || isDestroyed()) return;
+                boolean changed = cart.inventory(readable);
+                if (cart.refresh(engine.verified(), engine.selected()) || changed) render();
+            });
+        });
+    }
+
     private void showKits() {
         hideKeyboard();
         refresh();
@@ -418,7 +446,8 @@ public final class BookCatalogActivity extends ArkActivity {
         Status before = cart.status(item);
         refresh();
         if (cart.status(item) != before) return;
-        if (before == Status.SAVED) open(item);
+        if (before == Status.UNAVAILABLE) QuickNavigation.launch(this, QuickNavigation.Item.CHECK);
+        else if (before == Status.SAVED) open(item);
         else {
             cart.toggle(item);
             render();
@@ -435,7 +464,12 @@ public final class BookCatalogActivity extends ArkActivity {
         } else if (item.isMap()) {
             openReader(new Intent(this, ModuleActivity.class).putExtra("module", item.subject));
         } else {
-            File file = new File(engine.packDir(), item.id);
+            File file = engine.readableBook(item.id);
+            if (file == null) {
+                scanInventory();
+                QuickNavigation.launch(this, QuickNavigation.Item.CHECK);
+                return;
+            }
             openReader(new Intent(this, item.isPdf() ? PdfActivity.class : ZimActivity.class)
                     .putExtra("path", file.getAbsolutePath()));
         }
@@ -528,6 +562,7 @@ public final class BookCatalogActivity extends ArkActivity {
         void bind(Item item) {
             Status status = cart.status(item);
             boolean saved = status == Status.SAVED, queued = status == Status.QUEUED;
+            boolean unavailable = status == Status.UNAVAILABLE;
             boolean selected = status == Status.SELECTED;
             String name = item.isMap() ? getString(R.string.india) : item.title;
             String kind = formats[formatOf(item)], size = ArkUi.gb(item.bytes);
@@ -537,13 +572,14 @@ public final class BookCatalogActivity extends ArkActivity {
             if (reviewing) meta += "\n" + getString(R.string.catalog_exact_bytes,
                     NumberFormat.getIntegerInstance().format(item.bytes));
             if (saved || queued) meta = getString(R.string.details, meta, getString(saved ? R.string.saved_checked : R.string.queued));
+            if (unavailable) meta = getString(R.string.details, meta, getString(R.string.review_unavailable));
             title.setText(name);
             detail.setText(meta);
             detail.setTextColor(saved || selected ? ui.blue : ui.muted);
-            check.setVisibility(saved || queued ? GONE : VISIBLE);
+            check.setVisibility(saved || queued || unavailable ? GONE : VISIBLE);
             check.setChecked(selected);
             check.jumpDrawablesToCurrentState();
-            arrow.setVisibility(saved ? VISIBLE : GONE);
+            arrow.setVisibility(saved || unavailable ? VISIBLE : GONE);
             setEnabled(!queued);
             surface.setColor(selected ? ui.soft : ui.card);
             setContentDescription(getString(saved ? R.string.open_book : R.string.details, name, meta));
@@ -601,11 +637,12 @@ public final class BookCatalogActivity extends ArkActivity {
         super.onResume();
         active = true;
         if (engine != null) engine.addListener(listener);
-        refresh();
+        scanInventory();
     }
 
     @Override protected void onPause() {
         active = false;
+        inventory.cancel();
         if (engine != null) engine.removeListener(listener);
         super.onPause();
     }

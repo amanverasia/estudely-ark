@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drive_no_whole_subjects">No complete subjects in this folder</string>
+    <string name="drive_find_books">Ark can check this folder for individual PDF and ZIM books. Choose which matching books to add. The map needs all its files.</string>
+    <string name="drive_find_local_books">To check for individual books, choose a copy of this folder on your phone, a USB drive or an SD card. The map needs all its files.</string>
+    <string name="drive_repair_space">Not enough space. Replacing a damaged file needs room for a second copy while Ark checks it. Free up space and try again, leaving %1$s free.</string>
+    <string name="drive_mismatches">Import stopped because two files failed their content checks. Check the drive or try another signed copy.</string>
+</resources>

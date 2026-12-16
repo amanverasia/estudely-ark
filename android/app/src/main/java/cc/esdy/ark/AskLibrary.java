@@ -6,7 +6,6 @@ import android.os.SystemClock;
 
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 
-import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
 import org.kiwix.libzim.Item;
 
@@ -15,11 +14,14 @@ import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /** All calls, including resolution of a citation after an SD-card move, run on the search worker. */
 final class AskLibrary {
@@ -29,6 +31,34 @@ final class AskLibrary {
         final Map<String, String> books = new LinkedHashMap<>();
         final List<AskEvidence.Hit> hits = new ArrayList<>();
         int articles, pages, error;
+        boolean timedOut;
+
+        /** Scope by verified catalogue ID before any file probes. In all-books mode, missing
+         * chapters must not consume slots in the bounded plan. */
+        void select(ModuleCatalog catalog, Set<String> verified, String focus,
+                    Predicate<ModuleCatalog.Module> readable, BooleanSupplier stop) {
+            List<ModuleCatalog.Module> saved;
+            if (focus == null) saved = catalog.booksIn(verified);
+            else if (catalog.coversBook(verified, focus)) saved = Collections.singletonList(catalog.find(focus));
+            else {
+                error = R.string.ask_unavailable;
+                return;
+            }
+            for (ModuleCatalog.Module book : saved) {
+                if (stop.getAsBoolean()) return;
+                if (readable.test(book)) books.put(book.id, BookCatalog.title(book.id));
+            }
+            if (!stop.getAsBoolean() && books.isEmpty())
+                error = saved.isEmpty() ? R.string.ask_empty : R.string.ask_unavailable;
+        }
+
+        // A cooperative deadline can expire in a file probe or native call, even the very last one.
+        // Keep any completed, revalidated passages rather than turning a partial answer into an error.
+        void finish(boolean readable, boolean expired) {
+            timedOut = expired;
+            if (timedOut && hits.isEmpty()) error = R.string.ask_timeout;
+            else if (!readable) error = R.string.ask_unavailable;
+        }
     }
 
     private AskLibrary() {}
@@ -47,19 +77,16 @@ final class AskLibrary {
             result.error = R.string.ask_unavailable;
             return result;
         }
-        List<ModuleCatalog.Module> saved = engine.catalog.booksIn(engine.verified());
-        for (ModuleCatalog.Module book : saved) {
-            if (cancelled.getAsBoolean()) return result;
-            if (SubjectFiles.readable(pack, book.id, book.bytes) != null)
-                result.books.put(book.id, BookCatalog.title(book.id));
-        }
-        if (result.books.isEmpty() && !saved.isEmpty()) {
-            result.error = R.string.ask_unavailable;
+        BooleanSupplier stop = () -> cancelled.getAsBoolean() || engine.isMoving() || SystemClock.elapsedRealtime() >= deadline;
+        result.select(engine.catalog, engine.verified(), focus,
+                book -> SubjectFiles.readable(pack, book.id, book.bytes) != null, stop);
+        if (result.error != 0 || cancelled.getAsBoolean()) return result;
+        if (SystemClock.elapsedRealtime() >= deadline) {
+            result.finish(false, true);
             return result;
         }
         AskPlan plan = new AskPlan(result.books, focus, evidence);
-        BooleanSupplier stop = () -> cancelled.getAsBoolean() || engine.isMoving() || SystemClock.elapsedRealtime() >= deadline;
-        boolean initialized = false, readable = false;
+        boolean readable = false;
         for (String path : plan.books) {
             if (stop.getAsBoolean() || !pack.equals(engine.packDir())) break;
             File file = engine.readableBook(path);
@@ -67,10 +94,6 @@ final class AskLibrary {
             readable = true;
             try {
                 if (path.endsWith(".zim")) {
-                    if (!initialized) {
-                        new JNIKiwix(context.getApplicationContext());
-                        initialized = true;
-                    }
                     readArchive(file, path, evidence, result, stop);
                 } else {
                     try (PDDocument document = PdfReading.open(context, file)) {
@@ -82,20 +105,21 @@ final class AskLibrary {
             }
         }
         if (cancelled.getAsBoolean()) return result;
-        if (result.books.isEmpty()) result.error = R.string.ask_empty;
-        else if (!readable || !pack.equals(engine.packDir()) || !engine.storageAvailable())
+        if (!pack.equals(engine.packDir()) || !engine.storageAvailable())
             result.error = R.string.ask_unavailable;
         else {
             for (AskEvidence.Hit hit : evidence.hits) {
+                if (cancelled.getAsBoolean()) return result;
                 if (engine.readableBook(hit.book) != null) result.hits.add(hit);
             }
+            result.finish(readable, SystemClock.elapsedRealtime() >= deadline);
         }
         return result;
     }
 
     private static void readArchive(File file, String path, AskEvidence evidence, Result result,
                                     BooleanSupplier stop) throws Exception {
-        Archive archive = new Archive(file.getAbsolutePath());
+        Archive archive = ZimArchives.open(file);
         try {
             List<ZimSearch.Result> rows = ZimSearch.find(archive, evidence.query, PER_ARCHIVE * 3, stop);
             if (rows.isEmpty() && !stop.getAsBoolean() && !evidence.anchor.equals(evidence.query))
@@ -151,14 +175,10 @@ final class AskLibrary {
     }
 
     static Intent reader(Context context, AskEvidence.Hit hit) {
+        if (hit.page < 0) return LibrarySearch.reader(context, hit.book, hit.entry);
         File file = LibraryEngine.get(context).readableBook(hit.book);
         if (file == null) return null;
-        if (hit.page >= 0) {
-            return new Intent(context, PdfActivity.class).putExtra("path", file.getAbsolutePath())
-                    .putExtra(PdfActivity.BOOKMARK_PAGE, hit.page);
-        }
-        // The reader's exact-place mode refuses a missing entry instead of opening the home page.
-        return new Intent(context, ZimActivity.class).putExtra("path", file.getAbsolutePath())
-                .putExtra("entry", hit.entry).putExtra("bookmark", true);
+        return new Intent(context, PdfActivity.class).putExtra("path", file.getAbsolutePath())
+                .putExtra(PdfActivity.BOOKMARK_PAGE, hit.page);
     }
 }

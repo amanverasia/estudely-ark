@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bookmark_changed">यह बुकमार्क या सूची कहीं और बदल गई है। आपके बदलाव सेव नहीं हुए। फिर से कोशिश करने के लिए इसे दोबारा खोलें।</string>
+    <string name="pdf_position_changed">आपका सेव किया हुआ पेज कहीं और बदल गया है। अब सबसे हाल में सेव किया गया पेज दिख रहा है।</string>
+</resources>

@@ -84,9 +84,21 @@ final class StudyDeck {
         List<StudyCard> pool = ordered(today);
         if (quiz) Collections.shuffle(pool);
         ArrayList<String> ids = new ArrayList<>();
+        List<String> misses = new ArrayList<>();
+        long turns = 0;
         for (StudyCard card : pool) {
             if (ids.size() == ROUND || (!quiz && !card.due(today))) break;
-            ids.add(card.id);
+            if (!quiz && card.missedOn(today)) {
+                misses.add(card.id);
+                turns += card.reviews;
+            } else ids.add(card.id);
+        }
+        if (!misses.isEmpty() && ids.size() < ROUND) {
+            // With a fixed set of misses each Again advances this cursor by one, even across
+            // restarts. Older reviews only offset the start; they never penalize a single card.
+            int slots = ROUND - ids.size();
+            if (misses.size() > slots) Collections.rotate(misses, -(int) (turns % misses.size()));
+            ids.addAll(misses.subList(0, Math.min(slots, misses.size())));
         }
         return ids;
     }

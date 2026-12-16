@@ -49,4 +49,17 @@ public class BookCatalogUiCartTest {
         assertEquals(Status.QUEUED, cart.status(books.find(GUIDE)));
         assertEquals(Status.AVAILABLE, cart.status(books.find(ENCYCLOPEDIA)));
     }
+
+    @Test public void aMissingChapterAndAnUnavailableMapOfferRepairWithoutLosingOtherBooks() {
+        cart.refresh(Set.of(HEALTH, MAP), Set.of(HEALTH, MAP));
+        cart.inventory(Set.of(GUIDE));
+        assertEquals(Status.SAVED, cart.status(books.find(GUIDE)));
+        assertEquals(Status.UNAVAILABLE, cart.status(books.find(ENCYCLOPEDIA)));
+        assertEquals(Status.UNAVAILABLE, cart.status(books.find(MAP)));
+        cart.toggle(books.find(MAP));
+        assertEquals(0, cart.size());
+        cart.inventory(Set.of(ENCYCLOPEDIA, GUIDE, MAP));
+        assertEquals(Status.SAVED, cart.status(books.find(MAP)));
+        assertEquals(Status.SAVED, cart.status(books.find(ENCYCLOPEDIA)));
+    }
 }

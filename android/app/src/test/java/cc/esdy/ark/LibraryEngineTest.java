@@ -76,7 +76,7 @@ public class LibraryEngineTest {
 
         long[] wanted = LibraryEngine.sumWantedProgress(
                 catalog, new HashSet<>(Set.of("Core/02-Health-and-Sanitation")), rels, sizes, prog);
-        assertArrayEquals(new long[]{500L, 1200L}, wanted);
+        assertArrayEquals(new long[]{300L, 1000L}, wanted); // excludes shared metadata and saved subjects
     }
 
     @Test public void individualSelectionMatchesSignedEntryAndProgressWithoutItsSiblings() throws Exception {
@@ -91,9 +91,9 @@ public class LibraryEngineTest {
         assertFalse(catalog.coversBook(Set.of(a), b));
         List<String> paths = Arrays.asList(null, "MANIFEST.tsv", "MANIFEST.tsv.sig", a, b, c, tile);
         long[] sizes = {20, 10, 3, 80, 60, 40, 1000}, done = {20, 10, 3, 80, 15, 5, 10};
-        assertArrayEquals(new long[]{98, 133},
+        assertArrayEquals(new long[]{85, 120},
                 LibraryEngine.sumWantedProgress(catalog, Set.of(a, c), paths, sizes, done));
-        assertArrayEquals(new long[]{113, 193},
+        assertArrayEquals(new long[]{100, 180},
                 LibraryEngine.sumWantedProgress(catalog, Set.of(a, folder), paths, sizes, done));
         assertArrayEquals(new long[]{100, 80, 5}, LibraryEngine.sumModuleProgress(
                 List.of(catalog.find(folder), catalog.find(a), catalog.find(c)), paths, sizes, done));

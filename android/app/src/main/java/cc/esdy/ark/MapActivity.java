@@ -34,6 +34,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,10 +46,10 @@ import java.util.function.Consumer;
 
 /** The signed v1 map and search stay in the viewer. Permission, personal pins and distances stay native. */
 public class MapActivity extends WebReaderActivity {
-    private static final String FOLDER = "Core/05-Maps/Desktop-Map";
+    private static final String FOLDER = Readiness.MAP;
     private static final int GPS_PERMISSION = 194;
     private final ExecutorService disk = Executors.newSingleThreadExecutor();
-    private ArkUi ui;
+    private final LibrarySearchWork checking = new LibrarySearchWork(disk, this::runOnUiThread);
     private File directory;
     private SavedPlaces saved;
     private Map<String, String> kinds;
@@ -59,24 +60,35 @@ public class MapActivity extends WebReaderActivity {
     private MapGps gps;
     private MapPoint.Fix fix;
     private final Runnable ageTick = this::refreshAge;
-    private boolean resumed, gpsRequested;
+    private boolean gpsRequested, fixture;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        LibraryEngine engine = LibraryEngine.get(this);
-        // The existing debug openMap hook can also open a small local map fixture.
-        if (!FOLDER.equals(getIntent().getStringExtra("folder")) || !engine.storageAvailable()
-                || (!BuildConfig.DEBUG && !engine.verified().contains(FOLDER))) {
+        if (!FOLDER.equals(getIntent().getStringExtra("folder"))) {
             toast(R.string.places_map_error);
             finish();
             return;
         }
-        directory = new File(engine.packDir(), FOLDER);
+        BackCompat.register(this, this::handleBack);
+    }
+
+    private static File readableMap(LibraryEngine engine, boolean allowFixture) {
+        if (!engine.storageAvailable()) return null;
+        File pack = engine.packDir();
+        File folder = new File(pack, FOLDER);
+        // openMap in debug builds also supports a small local viewer fixture.
+        if (allowFixture) {
+            if (!new File(folder, "index.html").isFile()) return null;
+        } else if (new Readiness(engine.catalog, engine.torrentIndex(), Collections.singleton(FOLDER),
+                engine.verified(), pack).map != Readiness.MapState.AVAILABLE) return null;
+        return pack.equals(engine.packDir()) && engine.storageAvailable()
+                && (allowFixture || engine.verified().contains(FOLDER)) ? folder : null;
+    }
+
+    private void createViewer() {
         saved = new SavedPlaces(getNoBackupFilesDir());
         kinds = NearbyPlaces.labels(getResources().getStringArray(R.array.places_kinds));
         gps = new MapGps(this, this::located, this::gpsMessage);
-        ui = new ArkUi(this);
-        ui.applyWindow(this);
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
         ArkUi.edgeToEdge(root);
@@ -114,7 +126,6 @@ public class MapActivity extends WebReaderActivity {
         root.addView(actions);
         setContentView(root);
         loadViewer();
-        BackCompat.register(this, this::handleBack);
     }
 
     private LinearLayout.LayoutParams weight() {
@@ -141,13 +152,18 @@ public class MapActivity extends WebReaderActivity {
         ws.setGeolocationEnabled(false);
         ws.setDomStorageEnabled(false);
         ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        PackWebClient client = new PackWebClient(directory, viewerLabels());
-        client.onHome = this::finish;
-        web.setWebViewClient(client);
+        bindDirectory();
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage message) { return true; }
         });
         web.loadUrl("https://" + PackWebClient.HOST + "/index.html");
+    }
+
+    private void bindDirectory() {
+        PackWebClient client = new PackWebClient(directory, viewerLabels());
+        client.onHome = this::finish;
+        client.onRendererGone = view -> rendererGone(view, R.string.places_map_error);
+        web.setWebViewClient(client);
     }
 
     private String viewerLabels() {
@@ -175,8 +191,9 @@ public class MapActivity extends WebReaderActivity {
     }
 
     private void atCenter(Consumer<MapPoint> action) {
+        if (!reading()) return;
         web.evaluateJavascript("window.arkMap && window.arkMap.center()", value -> {
-            if (!resumed || isFinishing() || isDestroyed()) return;
+            if (!reading()) return;
             MapPoint point;
             try {
                 JSONArray a = new JSONArray(value == null ? "" : value);
@@ -191,6 +208,7 @@ public class MapActivity extends WebReaderActivity {
 
     // Only validated numbers and a boolean cross into the viewer. No names, permissions or saved list.
     private void moveTo(MapPoint point, boolean gpsPin) {
+        if (!reading()) return;
         web.evaluateJavascript("window.arkMap && window.arkMap.show(" + point.lat + "," + point.lon + ","
                 + point.zoom + "," + gpsPin + ")", null);
     }
@@ -223,7 +241,7 @@ public class MapActivity extends WebReaderActivity {
         start = null;
         measure.setText(R.string.places_measure);
         measuring.setVisibility(View.GONE);
-        web.evaluateJavascript("window.arkMap && window.arkMap.measure()", null);
+        if (web != null) web.evaluateJavascript("window.arkMap && window.arkMap.measure()", null);
     }
 
     private void explainGps() {
@@ -248,7 +266,7 @@ public class MapActivity extends WebReaderActivity {
         if (results.length == 0 || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 != PackageManager.PERMISSION_GRANTED) {
             gpsMessage(R.string.places_gps_denied);
-        } else if (resumed) gps.request();
+        } else if (reading()) gps.request();
         else gpsRequested = true; // permission result can arrive just before onResume
     }
 
@@ -270,7 +288,7 @@ public class MapActivity extends WebReaderActivity {
     }
 
     private void refreshAge() {
-        if (fix == null || !resumed) return;
+        if (fix == null || !reading()) return;
         long seconds = fix.ageSeconds(SystemClock.elapsedRealtimeNanos());
         String when = seconds < 60 ? getString(R.string.places_gps_recent, seconds)
                 : getString(R.string.places_gps_old, seconds / 60);
@@ -287,12 +305,42 @@ public class MapActivity extends WebReaderActivity {
         gpsStatus.removeCallbacks(ageTick);
         gpsStatus.setOnClickListener(null);
         gpsRow.setVisibility(View.GONE);
-        web.evaluateJavascript("window.arkMap && window.arkMap.clearGps()", null);
+        if (web != null) web.evaluateJavascript("window.arkMap && window.arkMap.clearGps()", null);
     }
 
     @Override protected void onResume() {
         super.onResume();
-        resumed = true;
+        if (isFinishing()) return;
+        boolean allowFixture = BuildConfig.DEBUG && (directory == null || fixture);
+        checking.start(request -> {
+            try {
+                LibraryEngine engine = LibraryEngine.get(this);
+                boolean debug = allowFixture && !engine.verified().contains(FOLDER);
+                File folder = readableMap(engine, debug);
+                request.post(() -> showMap(folder, debug));
+            } catch (RuntimeException | LinkageError e) {
+                request.post(() -> showMap(null, false));
+            }
+        });
+    }
+
+    private void showMap(File folder, boolean debug) {
+        if (isFinishing() || isDestroyed()) return;
+        if (folder == null) {
+            toast(R.string.places_map_error);
+            finish();
+            return;
+        }
+        fixture = debug;
+        if (directory == null) {
+            directory = folder;
+            createViewer();
+        } else if (!directory.equals(folder)) {
+            // Keep the live map's centre and zoom; only future tile reads need the new root.
+            directory = folder;
+            bindDirectory();
+        }
+        resumeWeb();
         if (gpsRequested) {
             gpsRequested = false;
             gps.request();
@@ -304,7 +352,7 @@ public class MapActivity extends WebReaderActivity {
     }
 
     @Override protected void onPause() {
-        resumed = false;
+        checking.cancel();
         if (gps != null && gps.waiting()) clearGps();
         if (gpsStatus != null) gpsStatus.removeCallbacks(ageTick);
         super.onPause();
@@ -390,8 +438,9 @@ public class MapActivity extends WebReaderActivity {
     }
 
     private void nearby(MapPoint from) {
+        File places = new File(directory, "places.tsv");
         results(R.string.places_nearby, R.string.places_search_error, () -> {
-            try (InputStreamReader source = new InputStreamReader(new FileInputStream(new File(directory, "places.tsv")),
+            try (InputStreamReader source = new InputStreamReader(new FileInputStream(places),
                     StandardCharsets.UTF_8)) {
                 return NearbyPlaces.find(source, from);
             }
@@ -450,6 +499,7 @@ public class MapActivity extends WebReaderActivity {
     }
 
     @Override protected void onDestroy() {
+        checking.cancel();
         if (dialog != null) dialog.dismiss();
         if (gps != null) gps.stop();
         disk.shutdown(); // allow a confirmed private save to finish

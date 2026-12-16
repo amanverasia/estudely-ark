@@ -3,7 +3,6 @@ package cc.esdy.ark;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -127,21 +126,27 @@ public class PackImportCopyTest {
         assertArrayEquals(actual, Files.readAllBytes(source.resolve(GENERAL + "/one.zim")));
     }
 
-    @Test public void twoHashMismatchesStopTheImport() throws Exception {
+    @Test public void twoHashMismatchesStopTheImportWithoutLosingEarlierCheckpoints() throws Exception {
         byte[] actual = "hello".getBytes(StandardCharsets.UTF_8);
         byte[] expected = "HELLO".getBytes(StandardCharsets.UTF_8);
-        writeSource(GENERAL + "/one.zim", actual);
-        writeSource(FOOD + "/two.zim", actual);
-        PackImport.Manifest m = manifest(
-                line(GENERAL + "/one.zim", expected), line(FOOD + "/two.zim", expected));
+        String saved = GENERAL + "/saved.pdf", bad = GENERAL + "/one.zim", other = FOOD + "/two.zim";
+        String later = "Core/06-Education-and-Books/later.zim";
+        List<String> paths = List.of(saved, bad, other, later);
+        catalog = ModuleCatalog.build(paths, List.of(5L, 5L, 5L, 5L));
+        for (String path : paths) writeSource(path, actual);
+        PackImport.Manifest m = manifest(line(saved, actual), line(bad, expected),
+                line(other, expected), line(later, actual));
+        RecordingSink sink = new RecordingSink();
 
-        IOException e = assertThrows(IOException.class,
-                () -> copy(m, new FileSource(source), new RecordingProgress(), new RecordingSink()));
+        PackImport.Summary result = copy(m, new FileSource(source), new RecordingProgress(), sink);
 
-        assertTrue(e.getMessage().contains("Two files"));
+        assertTrue(result.repeatedMismatch);
+        assertEquals(1, result.imported);
+        assertEquals(3, result.failed);
+        assertEquals(List.of(Set.of(saved)), sink.calls);
+        assertArrayEquals(actual, Files.readAllBytes(pack.resolve(saved)));
         assertNoPartFiles();
-        assertFalse(Files.exists(pack.resolve(GENERAL + "/one.zim")));
-        assertFalse(Files.exists(pack.resolve(FOOD + "/two.zim")));
+        for (String path : List.of(bad, other, later)) assertFalse(Files.exists(pack.resolve(path)));
     }
 
     @Test public void cancellationMidFileLeavesNoPartOrTargetAndKeepsTheSource() throws Exception {
@@ -160,6 +165,163 @@ public class PackImportCopyTest {
         assertNoPartFiles();
         assertFalse(Files.exists(pack.resolve(GENERAL + "/one.zim")));
         assertArrayEquals(large, Files.readAllBytes(source.resolve(GENERAL + "/one.zim")));
+    }
+
+    @Test public void restartingCancellingAndFinishingDriveCopiesNeverTouchWebProgress() throws Exception {
+        String path = GENERAL + "/one.zim";
+        byte[] web = {9, 8}, good = {1, 2, 3}, bad = {4, 5, 6};
+        writeTarget(path + ".part", web);
+        writeTarget(path + ".import.part", bad); // Interrupted drive copy, not resumable.
+        writeSource(path, good);
+        PackImport.Manifest m = manifest(line(path, good));
+        RecordingProgress stop = new RecordingProgress();
+        stop.cancelAfterFileCalls = 1;
+        RecordingSink sink = new RecordingSink();
+        assertTrue(copy(m, new FileSource(source), stop, sink).cancelled);
+        assertArrayEquals(web, Files.readAllBytes(pack.resolve(path + ".part")));
+        assertFalse(Files.exists(pack.resolve(path + ".import.part")));
+
+        writeSource(path, bad);
+        assertEquals(1, copy(m, new FileSource(source), new RecordingProgress(), sink).failed);
+        assertTrue(sink.calls.isEmpty());
+        assertArrayEquals(web, Files.readAllBytes(pack.resolve(path + ".part")));
+        assertFalse(Files.exists(pack.resolve(path + ".import.part")));
+
+        writeSource(path, good);
+        assertEquals(1, copy(m, new FileSource(source), new RecordingProgress(), sink).imported);
+        assertArrayEquals(good, Files.readAllBytes(pack.resolve(path)));
+        assertArrayEquals(web, Files.readAllBytes(pack.resolve(path + ".part")));
+        assertFalse(Files.exists(pack.resolve(path + ".import.part")));
+    }
+
+    @Test public void equalLengthRepairNeedsRoomForAFullStageAboveTheReserve() throws Exception {
+        String path = GENERAL + "/one.zim";
+        byte[] good = new byte[1024], damaged = good.clone();
+        damaged[0] = 1;
+        writeTarget(path, damaged);
+        writeSource(path, good);
+        PackImport.Manifest m = manifest(line(path, good));
+        FileSource drive = new FileSource(source);
+        long[] free = {LibraryMover.MARGIN_BYTES + good.length - 1};
+        File limited = new File(pack.toString()) {
+            @Override public long getUsableSpace() { return free[0]; }
+        };
+        List<PackImport.SubjectPlan> plans = PackImport.plan(m, catalog, limited, drive, Set.of());
+        assertEquals(0, plans.get(0).missingBytes);
+        RecordingSink sink = new RecordingSink();
+        RecordingProgress progress = new RecordingProgress();
+        PackImport.Summary failed = PackImport.copy(m, plans, drive, limited, progress, sink);
+        assertTrue(failed.lowStorage);
+        assertEquals(1, failed.failed);
+        assertTrue(progress.files.isEmpty());
+        assertTrue(sink.calls.isEmpty());
+        assertArrayEquals(damaged, Files.readAllBytes(pack.resolve(path)));
+        assertNoPartFiles();
+
+        free[0]++;
+        assertEquals(1, PackImport.copy(m, plans, drive, limited, progress, sink).imported);
+        assertArrayEquals(good, Files.readAllBytes(pack.resolve(path)));
+    }
+
+    @Test public void spaceLostDuringRepairStopsBeforeReplacingTheOldFileOrStartingAnother() throws Exception {
+        String path = GENERAL + "/one.zim", later = FOOD + "/two.zim";
+        byte[] good = new byte[(1 << 20) + 100], damaged = good.clone();
+        damaged[0] = 1;
+        writeTarget(path, damaged);
+        writeSource(path, good);
+        writeSource(later, new byte[1]);
+        PackImport.Manifest m = manifest(line(path, good), line(later, new byte[1]));
+        RecordingProgress progress = new RecordingProgress();
+        File shrinking = new File(pack.toString()) {
+            @Override public long getUsableSpace() {
+                return LibraryMover.MARGIN_BYTES + (progress.files.isEmpty() ? good.length : 0);
+            }
+        };
+        FileSource drive = new FileSource(source);
+        RecordingSink sink = new RecordingSink();
+        PackImport.Summary result = PackImport.copy(m, PackImport.plan(m, catalog, shrinking, drive, Set.of()),
+                drive, shrinking, progress, sink);
+        assertTrue(result.lowStorage);
+        assertEquals(2, result.failed);
+        assertEquals(1, progress.subjects.size());
+        assertFalse(progress.files.isEmpty());
+        assertTrue(sink.calls.isEmpty());
+        assertArrayEquals(damaged, Files.readAllBytes(pack.resolve(path)));
+        assertFalse(Files.exists(pack.resolve(later)));
+        assertNoPartFiles();
+    }
+
+    @Test public void stoppedSubjectKeepsOnlyFinishedBooksAndRetryCompletesTheSubject() throws Exception {
+        String first = GENERAL + "/one.zim", second = GENERAL + "/two.pdf";
+        byte[] book = {1, 2, 3}, chapter = {4, 5};
+        catalog = ModuleCatalog.build(List.of(first, second), List.of(3L, 2L));
+        writeSource(first, book);
+        writeSource(second, chapter);
+        PackImport.Manifest m = manifest(line(first, book), line(second, chapter));
+        RecordingSink sink = new RecordingSink();
+        FileSource drive = new FileSource(source) {
+            @Override public InputStream open(String rel) throws IOException {
+                if (rel.equals(second)) {
+                    // Even a process death in the next read must leave the first book available.
+                    assertEquals(List.of(Set.of(first)), sink.calls);
+                    assertArrayEquals(book, Files.readAllBytes(pack.resolve(first)));
+                    assertArrayEquals(m.bytes, Files.readAllBytes(pack.resolve("MANIFEST.tsv")));
+                    assertArrayEquals(m.signature.getBytes(StandardCharsets.US_ASCII),
+                            Files.readAllBytes(pack.resolve("MANIFEST.tsv.sig")));
+                }
+                return super.open(rel);
+            }
+        };
+        RecordingProgress stop = new RecordingProgress();
+        stop.cancelAfterFileCalls = 2;
+        PackImport.Summary stopped = copy(m, drive, stop, sink);
+        assertTrue(stopped.cancelled);
+        assertEquals(1, stopped.imported);
+        assertEquals(book.length, stopped.bytes);
+        assertEquals(List.of(Set.of(first)), sink.calls);
+        assertFalse(Files.exists(pack.resolve(second)));
+        assertNoPartFiles();
+
+        List<PackImport.SubjectPlan> retry = PackImport.plan(m, catalog, pack.toFile(), drive, Set.of(first));
+        assertEquals(chapter.length, retry.get(0).missingBytes);
+        assertEquals(1, PackImport.copy(m, retry, drive, pack.toFile(), new RecordingProgress(), sink).imported);
+        assertEquals(List.of(Set.of(first), Set.of(GENERAL)), sink.calls);
+    }
+
+    @Test public void aBadMapFileNeverPublishesItsOtherAssetsIndividually() throws Exception {
+        String map = "Core/05-Maps/Desktop-Map";
+        String guide = map + "/guide.pdf", tiles = map + "/india.pmtiles";
+        catalog = ModuleCatalog.build(List.of(guide, tiles), List.of(2L, 1L));
+        writeSource(guide, new byte[2]);
+        writeSource(tiles, new byte[]{1});
+        PackImport.Manifest m = manifest(line(guide, new byte[2]), line(tiles, new byte[1]));
+        RecordingSink sink = new RecordingSink();
+        PackImport.Summary failed = copy(m, new FileSource(source), new RecordingProgress(), sink);
+        assertEquals(1, failed.failed);
+        assertEquals(0, failed.imported);
+        assertTrue(sink.calls.isEmpty());
+        assertFalse(Files.exists(pack.resolve("MANIFEST.tsv")));
+        assertFalse(Files.exists(pack.resolve(tiles)));
+        writeSource(tiles, new byte[1]);
+        assertEquals(1, copy(m, new FileSource(source), new RecordingProgress(), sink).imported);
+        assertEquals(List.of(Set.of(map)), sink.calls);
+    }
+
+    @Test public void missingMetadataCommitBlocksBookCheckpointsAndFurtherCopies() throws Exception {
+        String first = GENERAL + "/one.zim", next = GENERAL + "/two.pdf", later = FOOD + "/two.zim";
+        catalog = ModuleCatalog.build(List.of(first, next, later), List.of(1L, 1L, 1L));
+        byte[] data = {7};
+        for (String path : List.of(first, next, later)) writeSource(path, data);
+        PackImport.Manifest m = manifest(line(first, data), line(next, data), line(later, data));
+        Files.createDirectory(pack.resolve("MANIFEST.tsv.sig")); // Cannot install the signature.
+        RecordingSink sink = new RecordingSink();
+        PackImport.Summary failed = copy(m, new FileSource(source), new RecordingProgress(), sink);
+        assertEquals(2, failed.failed);
+        assertEquals(0, failed.imported);
+        assertTrue(sink.calls.isEmpty());
+        assertArrayEquals(data, Files.readAllBytes(pack.resolve(first)));
+        assertFalse(Files.exists(pack.resolve(next)));
+        assertFalse(Files.exists(pack.resolve(later)));
     }
 
     @Test public void destinationErrorLeavesNoPartOrTargetAndKeepsTheSource() throws Exception {

@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.IBinder;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 
 /**
@@ -196,15 +198,16 @@ public class ImportService extends Service {
             if (copying != null) {
                 try (java.io.InputStream input = getAssets().open("MANIFEST.tsv")) {
                     if (!NearbyOffer.sameEdition(manifest, BoundedInput.read(input, "MANIFEST.tsv", PackImport.MAX_MANIFEST_BYTES)))
-                        throw new java.io.IOException(getString(R.string.nearby_edition));
+                        throw new IOException(getString(R.string.nearby_edition));
                 }
             }
+            File pack = engine.packDir();
             java.util.List<PackImport.SubjectPlan> plans = PackImport.plan(manifest, engine.catalog,
-                    engine.packDir(), source, engine.verified());
+                    pack, source, engine.verified());
             java.util.Set<String> chosen = new java.util.HashSet<>(ids);
             java.util.List<PackImport.SubjectPlan> wanted = PackImport.select(plans, chosen);
             if (wanted.isEmpty() || wanted.size() != chosen.size())
-                throw new java.io.IOException(getString(R.string.nearby_unavailable));
+                throw new IOException(getString(R.string.nearby_unavailable));
             long need = LibraryMover.MARGIN_BYTES;
             for (PackImport.SubjectPlan plan : wanted) need = Math.addExact(need, plan.missingBytes);
             if (need > engine.allocatableBytes()) {
@@ -215,7 +218,7 @@ public class ImportService extends Service {
                 return;
             }
             engine.prepareImport();
-            summary = PackImport.copy(manifest, wanted, source, engine.packDir(), new PackImport.Progress() {
+            summary = PackImport.copy(manifest, wanted, source, pack, new PackImport.Progress() {
                 private long lastNote;
 
                 @Override public void subject(String id, PackImport.Status status) {
@@ -243,8 +246,14 @@ public class ImportService extends Service {
                     lastNote = now;
                     getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, note(progressText, pct));
                 }
-            }, engine::commitEdition);
+            }, ready -> {
+                // A removable library may disappear between the final sync and the ready-set edit.
+                if (!engine.storageAvailable() || !pack.equals(engine.packDir()))
+                    throw new IOException(getString(R.string.storage_first));
+                engine.commitEdition(ready);
+            });
             if (summary.cancelled) progressText = getString(R.string.import_cancelled);
+            else if (summary.lowStorage) progressText = getString(R.string.space_error);
             else progressText = getResources().getQuantityString(R.plurals.imported, summary.imported, summary.imported);
         } catch (Exception e) {
             // HTTP connection errors can include a private session URL.

@@ -11,11 +11,12 @@ import java.util.Set;
 
 /** Editable picks only. Changing the visible search results never changes this selection. */
 final class BookCatalogUiCart {
-    enum Status { AVAILABLE, SELECTED, QUEUED, SAVED }
+    enum Status { AVAILABLE, SELECTED, QUEUED, SAVED, UNAVAILABLE }
 
     private final BookCatalog books;
     private final Map<String, BookCatalog.Item> picks = new LinkedHashMap<>();
     private Set<String> saved = Collections.emptySet(), queued = Collections.emptySet();
+    private Set<String> readable;
 
     BookCatalogUiCart(BookCatalog books) { this.books = books; }
 
@@ -28,9 +29,16 @@ final class BookCatalogUiCart {
         return true;
     }
 
+    boolean inventory(Set<String> available) {
+        if (available.equals(readable)) return false;
+        readable = available;
+        return true;
+    }
+
     Status status(BookCatalog.Item item) {
         // A previously checked book stays readable while the rest of its subject downloads.
-        if (saved.contains(item.id) || saved.contains(item.subject)) return Status.SAVED;
+        if (saved.contains(item.id) || saved.contains(item.subject))
+            return readable == null || readable.contains(item.id) ? Status.SAVED : Status.UNAVAILABLE;
         if (queued.contains(item.id) || queued.contains(item.subject)) return Status.QUEUED;
         return picks.containsKey(item.id) ? Status.SELECTED : Status.AVAILABLE;
     }

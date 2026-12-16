@@ -96,7 +96,8 @@ final class RoomArticle {
         Element declared = page.selectFirst("base[href]");
         if (declared != null) {
             String localBase = resolve("", path, declared.attr("href"), false);
-            if (localBase != null) path = PackServer.decodePath(localBase.split("#", 2)[0]);
+            if (localBase != null && !localBase.startsWith("#"))
+                path = PackServer.decodePath(localBase.split("#", 2)[0]);
         }
         // No captured script, refresh, frame, external navigation or submission. Only Ark's search form
         // is added afterwards. The HTTP policy additionally confines styles, media and fonts to this host.
@@ -190,7 +191,10 @@ final class RoomArticle {
                 } else parts.addLast(part);
             }
             String key = String.join("/", parts);
-            if (!key.isEmpty() && target.endsWith("/")) key += "/";
+            // A final dot segment denotes a directory. Keep the slash when this URL becomes
+            // the base for another relative reference, e.g. <base href="."> in A/chapter/page.
+            if (!key.isEmpty() && (target.endsWith("/") || target.endsWith("/.") || target.endsWith("/..")))
+                key += "/";
             return root + PackServer.encodePath(key)
                     + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery())
                     + (uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment());

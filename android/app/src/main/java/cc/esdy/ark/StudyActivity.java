@@ -158,7 +158,10 @@ public final class StudyActivity extends ArkActivity {
         if (source != null) {
             out.putString("source", source.key());
             out.putString("label", source.value(0));
-            if (original != null) out.putString("id", original.id);
+            if (original != null) {
+                out.putString("id", original.id);
+                out.putString("original", snapshot.get(original.id));
+            }
             out.putString("question", question.getText().toString());
             out.putString("answer", answer.getText().toString());
         }
@@ -179,6 +182,11 @@ public final class StudyActivity extends ArkActivity {
             if (state.containsKey("source")) {
                 String id = state.getString("id");
                 StudyCard card = deck.cards.get(id);
+                // A recreated editor must not rebase its old draft onto a newly restored card.
+                if (id != null && (card == null || !snapshot.get(id).equals(state.getString("original")))) {
+                    stale();
+                    return;
+                }
                 List<Bookmark> marks = Bookmark.read(Collections.singletonMap(state.getString("source"), state.getString("label")));
                 if (!marks.isEmpty() && (id == null || card != null && card.source.key().equals(marks.get(0).key()))) {
                     edit(marks.get(0), card, state);

@@ -24,6 +24,11 @@ final class LibraryStorage {
 
     private LibraryStorage() { }
 
+    /** Probe the storage root afresh during moves. A missing pack alone does not mean it was deleted. */
+    static LibraryMover.Journal moveJournal(Context c, File file) {
+        return new LibraryMover.Journal(file, root -> available(c, root));
+    }
+
     /** Internal storage plus every mounted app-specific SD-card folder. Emulated external storage is omitted. */
     static List<Location> locations(Context c) {
         List<Location> out = new ArrayList<>();

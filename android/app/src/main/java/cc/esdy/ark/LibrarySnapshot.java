@@ -1,6 +1,7 @@
 package cc.esdy.ark;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -17,20 +18,33 @@ final class LibrarySnapshot {
     /** Current readable inventory is separate from verification history, which is needed for repair. */
     final Readiness files;
     final List<ModuleCatalog.Module> readableSubjects, readableSingles;
-    final Set<String> selected;
+    final Set<String> selected, verified;
+    final File pack;
+    final boolean canRecheck;
     final Map<String, LibraryEngine.State> states = new LinkedHashMap<>();
     final Map<String, Long> done = new HashMap<>();
     final LibraryEngine.Metrics metrics;
     final List<ReadingHistory.Entry> recent;
     final long free, uploaded;
+    private final long scannedAt;
+    final long generation;
     final boolean running, queuedForNetwork, paused, limited, mobile, sharing, storageAvailable,
-            moving, recovering, moveRecoveryPending;
+            moving, recovering, moveRecoveryPending, cleanupDeferred;
     final DownloadNetwork network;
     final String checking, message, storageName, recoveryMessage;
 
     LibrarySnapshot(Context context, LibraryEngine engine) {
+        this(context, engine, null);
+    }
+
+    /** Only live progress ticks can reuse the previous scan. Explicit checks and resume are fresh. */
+    LibrarySnapshot(Context context, LibraryEngine engine, LibrarySnapshot previous) {
         LibraryEngine.Subjects subjects = engine.subjects();
+        generation = subjects.generation;
         selected = subjects.selected;
+        verified = subjects.verified;
+        pack = subjects.pack;
+        canRecheck = !subjects.recheckable().isEmpty();
         long[] bytes = subjects.progress();
         for (int i = 0; i < subjects.modules.size(); i++) {
             ModuleCatalog.Module m = subjects.modules.get(i);
@@ -52,10 +66,15 @@ final class LibrarySnapshot {
         moving = engine.isMoving() || LibraryMoveService.isRunning();
         recovering = engine.isRecovering();
         moveRecoveryPending = engine.moveNeedsRecovery();
-        File pack = engine.packDir();
+        cleanupDeferred = engine.moveCleanupDeferred();
         boolean mounted = !moving && engine.storageAvailable();
-        Readiness inventory = new Readiness(engine.catalog, engine.torrentIndex(), selected, subjects.verified,
-                mounted ? pack : null);
+        long now = SystemClock.elapsedRealtime();
+        boolean reuse = previous != null && mounted && previous.storageAvailable
+                && pack.equals(previous.pack) && generation == previous.generation
+                && now - previous.scannedAt < 20_000;
+        scannedAt = reuse ? previous.scannedAt : now;
+        Readiness inventory = reuse ? previous.files
+                : new Readiness(engine.catalog, engine.torrentIndex(), selected, verified, mounted ? pack : null);
         storageAvailable = mounted && engine.storageAvailable() && pack.equals(engine.packDir());
         files = mounted && !storageAvailable
                 ? new Readiness(engine.catalog, engine.torrentIndex(), selected, subjects.verified, null) : inventory;
@@ -65,7 +84,7 @@ final class LibrarySnapshot {
         readableSingles.retainAll(files.books);
         storageName = engine.storageName();
         recoveryMessage = engine.recoveryMessage();
-        free = storageAvailable ? engine.allocatableBytes() : 0;
+        free = !storageAvailable ? 0 : reuse ? previous.free : engine.allocatableBytes();
         checking = subjects.checking == null && states.containsValue(LibraryEngine.State.CHECKING)
                 ? "torrent" : subjects.checking;
         message = engine.latestMessage();

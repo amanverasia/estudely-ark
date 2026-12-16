@@ -44,7 +44,7 @@ interface RoomArchive {
 
         Kiwix(File file) throws Exception {
             this.file = file;
-            archive = new Archive(file.getAbsolutePath());
+            archive = ZimArchives.open(file);
             try {
                 archive.setClusterCacheMaxSize(8L << 20);
                 archive.setDirentCacheMaxSize(2048);

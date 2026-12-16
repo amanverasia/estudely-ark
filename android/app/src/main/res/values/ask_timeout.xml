@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_timeout">The search ran out of time. Try a shorter question or search one book at a time.</string>
+    <string name="ask_partial">Time limit reached. Showing the passages found so far.</string>
+</resources>

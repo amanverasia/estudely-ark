@@ -2,6 +2,7 @@ package cc.esdy.ark;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -37,18 +38,22 @@ final class PortableData {
     static PortableData capture(File pack, File cache, Map<String, ?> saved, Map<String, ?> library,
                                 Map<String, ?> pdf, Map<String, String> progress) throws IOException {
         PortableData data = new PortableData();
-        for (Bookmark mark : Bookmark.read(saved)) {
-            String id = mark.key();
-            data.marks.put(id, (String) saved.get(id));
-            Object note = saved.get(Bookmarks.NOTE + id);
-            if (note instanceof String && !((String) note).isEmpty()) data.notes.put(id, (String) note);
-            Object hits = saved.get(Bookmarks.HIGHLIGHTS + id);
-            if (hits != null) data.highlights.put(id, strings(hits));
-        }
-        for (String key : saved.keySet()) {
-            if (!key.startsWith(Bookmarks.LIST)) continue;
-            String name = key.substring(Bookmarks.LIST.length());
-            require(data.lists.put(name, strings(saved.get(key))) == null);
+        // Unlike the shelf, an export must not silently skip a damaged or orphaned row.
+        for (Map.Entry<String, ?> row : saved.entrySet()) {
+            String key = row.getKey();
+            Object value = row.getValue();
+            if (key.startsWith(Bookmarks.LIST)) {
+                String name = key.substring(Bookmarks.LIST.length());
+                require(data.lists.put(name, strings(value)) == null);
+            } else if (key.startsWith(Bookmarks.HIGHLIGHTS)) {
+                data.highlights.put(key.substring(Bookmarks.HIGHLIGHTS.length()), strings(value));
+            } else if (key.startsWith(Bookmarks.NOTE)) {
+                require(value instanceof String);
+                data.notes.put(key.substring(Bookmarks.NOTE.length()), (String) value);
+            } else if (!key.contains(":")) {
+                require(value instanceof String);
+                data.marks.put(key, (String) value);
+            }
         }
         for (Map.Entry<String, Object> field : libraryFields(library).entrySet()) {
             if (!ReadingHistory.KEY.equals(field.getKey()))
@@ -143,6 +148,7 @@ final class PortableData {
         out.history.removeIf(row -> seen.size() == ReadingHistory.MAX || !seen.add(row.archivePath));
         out.study.putAll(StudyDeck.restore(local.study, incoming.study, false));
         out.validate();
+        PortableFile.checkSize(out);
         return out;
     }
 
@@ -175,11 +181,23 @@ final class PortableData {
     }
 
     private static void text(String value, int max, boolean multiline) throws IOException {
-        require(value.length() <= max);
+        require(validText(value, max, multiline));
+    }
+
+    static boolean validText(String value, int max, boolean multiline) {
+        if (value.length() > max) return false;
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
-            require(c < 0xfffe && (c >= ' ' || c == '\t' || (multiline && c == '\n')));
+            if (c >= 0xfffe || (c < ' ' && c != '\t' && !(multiline && c == '\n'))) return false;
         }
+        return StandardCharsets.UTF_8.newEncoder().canEncode(value);
+    }
+
+    static boolean canSave(Bookmark mark) {
+        try {
+            book(mark.path);
+            return validText(mark.value(0), 1050, false) && StandardCharsets.UTF_8.newEncoder().canEncode(mark.entry);
+        } catch (IOException invalid) { return false; }
     }
 
     /** Reject a damaged record or dangling reference instead of partially restoring a file. */

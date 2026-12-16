@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -102,5 +103,50 @@ public class StudyScheduleTest {
         deck = StudyDeck.read(rows);
         assertTrue(deck.round(day, false).isEmpty());
         assertEquals(StudyDeck.ROUND, new HashSet<>(deck.round(day, true)).size());
+    }
+
+    @Test public void repeatedAgainCyclesThroughEveryMissEvenAcrossReloadsAndUnequalHistories() throws IOException {
+        LocalDate today = LocalDate.of(2026, 12, 15);
+        Map<String, String> rows = new HashMap<>();
+        int count = StudyDeck.ROUND * 2 + 3;
+        for (int i = 0; i < count; i++) {
+            StudyCard card = StudyCard.create(source, "Same question", "Answer " + i);
+            for (int n = 0; n < i; n++) card = card.review(today.minusDays(1), false);
+            rows.put(card.id, card.review(today, false).value());
+        }
+        List<String> offered = new ArrayList<>();
+        for (int n = 0; n < 8; n++) {
+            StudyDeck deck = StudyDeck.read(rows);
+            List<String> round = deck.round(today, false);
+            assertEquals(StudyDeck.ROUND, new HashSet<>(round).size());
+            offered.addAll(round);
+            for (String id : round) rows.put(id, deck.cards.get(id).review(today, false).value());
+        }
+        for (int start = 0; start + count <= offered.size(); start++)
+            assertEquals(rows.keySet(), new HashSet<>(offered.subList(start, start + count)));
+    }
+
+    @Test public void newDayAndQuizDoNotPushUnreviewedDueCardsBehindTodaysMisses() throws IOException {
+        LocalDate today = LocalDate.of(2026, 12, 15);
+        Map<String, String> rows = new HashMap<>();
+        for (int i = 0; i < StudyDeck.ROUND + 3; i++) {
+            StudyCard card = StudyCard.create(source, "Earlier " + i, "A").review(today, false);
+            rows.put(card.id, card.value());
+        }
+        StudyCard fresh = StudyCard.create(source, "Z", "A");
+        rows.put(fresh.id, fresh.value());
+        assertEquals(fresh.id, StudyDeck.read(rows).round(today, false).get(0));
+        rows.put(fresh.id, fresh.quiz(today, "A").value());
+        assertEquals(fresh.id, StudyDeck.read(rows).round(today, false).get(0));
+
+        LocalDate tomorrow = today.plusDays(1);
+        StudyDeck deck = StudyDeck.read(rows);
+        List<String> first = deck.round(tomorrow, false);
+        assertFalse(first.contains(fresh.id)); // Yesterday's misses are overdue.
+        for (String id : first) rows.put(id, deck.cards.get(id).review(tomorrow, false).value());
+        List<String> second = StudyDeck.read(rows).round(tomorrow, false);
+        HashSet<String> unseen = new HashSet<>(rows.keySet());
+        unseen.removeAll(first);
+        assertEquals(unseen, new HashSet<>(second.subList(0, unseen.size())));
     }
 }

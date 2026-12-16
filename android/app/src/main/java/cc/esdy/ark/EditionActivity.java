@@ -102,6 +102,9 @@ public final class EditionActivity extends ArkActivity {
             ArrayList<String> ids = state.getStringArrayList("ids");
             if (ids != null) chosen.addAll(ids);
             compare(Uri.parse(state.getString("folder")));
+        } else if (state == null && getIntent().getData() != null) {
+            // The drive picker lends its read grant, not a verification result or a selection.
+            compare(getIntent().getData());
         }
     }
 

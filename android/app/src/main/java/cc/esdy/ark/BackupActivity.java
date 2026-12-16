@@ -24,7 +24,7 @@ import java.util.Set;
 
 /** Local, user-initiated document transfers. The picker grant is never persisted. */
 public final class BackupActivity extends ArkActivity {
-    private static final int EXPORT = 1, IMPORT = 2, MERGE = 3, REPLACE = 4;
+    private static final int EXPORT = 1, IMPORT = 2, MERGE = 3, REPLACE = 4, PREPARE = 5, PARTS = 6;
     private ArkUi ui;
     private ScrollView scroll;
     private LinearLayout body;
@@ -103,10 +103,17 @@ public final class BackupActivity extends ArkActivity {
         detail(R.string.portable_excludes);
         ui.add(body, ui.heading(getString(R.string.portable_export), 16), 24);
         detail(R.string.portable_private);
-        button(R.string.portable_save, true, () -> pick(EXPORT));
+        if (session.parts != null) {
+            detail(R.string.portable_parts_hint);
+            button(R.string.portable_save_parts, true, () -> pick(PARTS));
+        } else button(R.string.portable_save, true, () -> session.start(PREPARE, null));
         ui.add(body, ui.heading(getString(R.string.portable_import), 16), 24);
         detail(R.string.portable_import_hint);
         button(R.string.portable_choose, false, () -> pick(IMPORT));
+        if (session.pickPrepared) {
+            session.pickPrepared = false;
+            pick(EXPORT);
+        }
     }
 
     private void preview(PortableStore.Preview plan) {
@@ -132,7 +139,10 @@ public final class BackupActivity extends ArkActivity {
             summary(R.string.portable_after_merge, plan.merged);
             detail(R.string.portable_merge_hint);
             button(R.string.portable_merge, true, () -> session.start(MERGE, null));
-        } else if (plan.local != null) detail(R.string.portable_over_limit);
+        } else if (plan.local != null) {
+            detail(R.string.portable_over_limit);
+            button(R.string.portable_save, false, () -> session.start(PREPARE, null));
+        }
         ui.add(body, ui.heading(getString(R.string.portable_replace), 16), 24);
         detail(R.string.portable_replace_hint);
         button(R.string.portable_replace_button, false, () ->
@@ -163,13 +173,15 @@ public final class BackupActivity extends ArkActivity {
     }
 
     private void pick(int operation) {
-        boolean save = operation == EXPORT;
+        boolean save = operation == EXPORT || operation == PARTS;
         Intent picker = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-                .setType(save ? "application/octet-stream" : "*/*");
-        if (save) picker.putExtra(Intent.EXTRA_TITLE, "Estudely-Ark.arkbackup");
+                .setType(operation == PARTS ? "application/zip" : save ? "application/octet-stream" : "*/*");
+        if (save) picker.putExtra(Intent.EXTRA_TITLE, operation == PARTS
+                ? "Estudely-Ark-parts.zip" : "Estudely-Ark.arkbackup");
         try { startActivityForResult(picker, operation); }
         catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+            session.file = null;
             session.message = R.string.portable_picker_error;
             render();
         }
@@ -177,9 +189,14 @@ public final class BackupActivity extends ArkActivity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if ((request != EXPORT && request != IMPORT) || result != RESULT_OK) return;
+        if (request != EXPORT && request != PARTS && request != IMPORT) return;
+        if (result != RESULT_OK) {
+            session.file = null;
+            return;
+        }
         Uri uri = data == null ? null : data.getData();
         if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            session.file = null;
             session.message = R.string.portable_picker_error;
             render();
         } else session.start(request, uri);
@@ -192,25 +209,39 @@ public final class BackupActivity extends ArkActivity {
         int busy, message;
         boolean restored;
         PortableStore.Preview preview;
+        byte[] file;
+        PortableData parts;
+        boolean pickPrepared;
 
         void start(int operation, Uri uri) {
             if (busy != 0) return;
             Context app = screen.getApplicationContext();
             PortableStore.Preview plan = preview;
+            byte[] prepared = file;
+            PortableData split = parts;
             preview = null;
+            parts = null;
+            file = null;
             busy = operation;
-            message = operation == EXPORT ? R.string.portable_saving
+            boolean saving = operation == PREPARE || operation == EXPORT || operation == PARTS;
+            message = saving ? R.string.portable_saving
                     : operation == IMPORT ? R.string.portable_reading : R.string.portable_restoring;
             screen.render();
             new Thread(() -> {
                 try {
-                    if (operation == EXPORT) {
-                        byte[] bytes = PortableStore.exportData(app);
+                    if (operation == PREPARE) {
+                        // Check before ACTION_CREATE_DOCUMENT so a full library leaves no empty file.
+                        completeExport(PortableStore.exportData(app), null);
+                    } else if (operation == EXPORT || operation == PARTS) {
+                        // Process death in the picker loses the retained snapshot. Never substitute
+                        // a different library for the one the user chose to save.
+                        if (operation == EXPORT ? prepared == null : split == null) throw new PortableStore.Changed();
                         try (OutputStream out = app.getContentResolver().openOutputStream(uri, "wt")) {
                             if (out == null) throw new IOException();
-                            out.write(bytes);
+                            if (operation == PARTS) PortableParts.write(split, out);
+                            else out.write(prepared);
                         }
-                        complete(R.string.portable_saved, null, false);
+                        complete(operation == PARTS ? R.string.portable_parts_saved : R.string.portable_saved, null, false);
                     } else if (operation == IMPORT) {
                         PortableStore.Preview review;
                         try (InputStream in = app.getContentResolver().openInputStream(uri)) {
@@ -220,17 +251,32 @@ public final class BackupActivity extends ArkActivity {
                         complete(0, review, false);
                     } else {
                         plan.restore(operation == REPLACE);
+                        BookmarkCapacity.invalidate(app);
                         complete(0, null, true);
                     }
+                } catch (PortableFile.TooLarge full) {
+                    if (operation == PREPARE) completeExport(null, full.snapshot);
+                    else complete(R.string.portable_save_error, null, false);
                 } catch (PortableStore.Changed changed) {
                     complete(R.string.portable_changed, null, false);
                 } catch (PortableStore.RollbackFailed failed) {
                     complete(R.string.portable_rollback_error, null, false);
                 } catch (IOException | RuntimeException failure) {
-                    complete(operation == EXPORT ? R.string.portable_save_error
+                    complete(operation == PREPARE ? R.string.portable_prepare_error : saving ? R.string.portable_save_error
                             : operation == IMPORT ? R.string.portable_invalid : R.string.portable_restore_error, null, false);
                 }
             }, "ark-personal-data").start();
+        }
+
+        private void completeExport(byte[] prepared, PortableData split) {
+            new Handler(Looper.getMainLooper()).post(() -> {
+                busy = 0;
+                file = prepared;
+                parts = split;
+                pickPrepared = prepared != null;
+                message = split == null ? 0 : R.string.portable_parts_needed;
+                if (screen != null) screen.render();
+            });
         }
 
         private void complete(int status, PortableStore.Preview review, boolean success) {

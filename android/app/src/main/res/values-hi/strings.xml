@@ -35,6 +35,10 @@
     <string name="cleared">पढ़ने की जगहों का रिकॉर्ड मिट गया।</string>
     <string name="remove_several">एक साथ कई आइटम हटाएँ</string>
     <string name="remove_confirm">इस फ़ोन से ये आइटम हटाएँ?</string>
+    <string name="removal_changed">लाइब्रेरी बदल गई है। कुछ भी नहीं हटाया गया। अपने चुने हुए आइटम फिर से देखें।</string>
+    <string name="stage_size">वेब और ड्राइव की अस्थायी कॉपी: %1$s</string>
+    <string name="stage_discard">अस्थायी कॉपी हटाएँ</string>
+    <string name="stage_detail">वेब और ड्राइव की अधूरी कॉपी हटाएँ? वेब से डाउनलोड फिर से शुरू करना पड़ सकता है। सहेजी गई किताबें और दूसरे फ़ोन से आई कॉपी रहेंगी।</string>
     <string name="remove_some_failed">%2$s में से %1$d हटे। स्टोरेज जाँचकर फिर कोशिश करें।</string>
     <plurals name="remove_summary">
         <item quantity="one">%1$d आइटम हटाया गया।</item>
@@ -229,8 +233,7 @@
     <string name="status_present">इस फ़ोन पर है, अभी जाँचा नहीं गया</string>
     <string name="status_saved">पहले से सेव है</string>
     <string name="status_missing">ड्राइव पर नहीं है</string>
-    <string name="this_drive">इस ड्राइव</string>
-    <string name="nothing_import">इम्पोर्ट करने के लिए कुछ नहीं है</string>
+    <string name="review_unavailable">उपलब्ध नहीं · लाइब्रेरी जाँचें</string>
     <string name="select_new">सभी नए विषय चुनें</string>
     <string name="import_action">इम्पोर्ट करें</string>
     <string name="select_subject">कम से कम एक विषय चुनें।</string>
@@ -422,8 +425,6 @@
     <string name="in_use">इस्तेमाल में है</string>
     <string name="move_question">लाइब्रेरी को %1$s में ले जाएँ?</string>
     <string name="move_start_error">स्थानांतरण शुरू नहीं हुआ: %1$s</string>
-    <string name="source_empty">%1$s पर Estudely Ark का कोई विषय नहीं मिला।</string>
-    <string name="source_incomplete">%1$s पर कोई विषय पूरा नहीं है। सिर्फ़ पूरे विषय कॉपी कर सकते हैं। पहले वहाँ डाउनलोड या जाँच पूरी करें।</string>
     <string name="copy_size">%1$s कॉपी करना है</string>
     <string name="free_size">%1$s खाली</string>
     <string name="from_source">%1$s से इम्पोर्ट करें</string>

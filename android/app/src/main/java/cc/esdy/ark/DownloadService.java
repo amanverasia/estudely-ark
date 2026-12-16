@@ -22,6 +22,9 @@ import android.net.NetworkCapabilities;
 import org.libtorrent4j.TcpEndpoint;
 import org.libtorrent4j.TorrentStatus;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * User starts run in the foreground. If Wi-Fi is unavailable, release the foreground service
  * and let Android run the same worker as a constrained job when the network is ready.
@@ -213,6 +216,7 @@ public class DownloadService extends JobService {
         if (e.isRechecking()) return context.getString(R.string.check_wait);
         if (e.isMoving() || LibraryMoveService.isRunning()) return context.getString(R.string.move_wait);
         if (ImportService.isRunning()) return context.getString(R.string.import_wait);
+        if (e.moveCleanupDeferred()) return e.recoveryMessage();
         if (!e.storageAvailable()) return e.moveNeedsRecovery() ? e.recoveryMessage()
                 : context.getString(R.string.storage_needed, e.storageName());
         return null;
@@ -221,7 +225,8 @@ public class DownloadService extends JobService {
     private void submit(LibraryEngine e, Intent intent) {
         stopRequested = timedOut = restartRequested = defer = false;
         worker = true;
-        TorrentWork.shared.download(() -> run(e, intent));
+        Context app = getApplicationContext();
+        TorrentWork.shared.download(() -> run(e, intent), () -> restorePending(app));
     }
 
     @Override public boolean onStartJob(JobParameters params) {
@@ -301,7 +306,6 @@ public class DownloadService extends JobService {
         } else if (latestStartId != 0) {
             if (retry) schedule(this, e);
             stopForeground(STOP_FOREGROUND_REMOVE);
-            if (timedOut && !e.pausedByUser()) notifyTimeLimit(e);
             stopSelfResult(latestStartId);
             latestStartId = 0;
         }
@@ -315,6 +319,7 @@ public class DownloadService extends JobService {
             e.start();
             long lastDone = -1, lastProgress = System.currentTimeMillis(), lastFallback = 0;
             boolean checked = false;
+            Set<String> attempted = new HashSet<>();
             while (!stopRequested) {
                 if (e.waiting().isEmpty() && !e.pausedModules().isEmpty()) {
                     // Every subject left was paused one by one: nothing to fetch, so stop like a manual pause.
@@ -326,22 +331,17 @@ public class DownloadService extends JobService {
                 if (s == null) break;
                 boolean checking = s.state() == TorrentStatus.State.CHECKING_FILES || s.state() == TorrentStatus.State.CHECKING_RESUME_DATA;
                 if (!checking && !checked) { checked = true; e.unverifyIncomplete(); }
-                if (!checking && e.allWantedDone()) {
-                    e.verifyDownloads(() -> stopRequested, m -> updateNote(getString(R.string.check_subject, m.title(this)), -1));
+                if (!checking && e.verifyDownloads(attempted, () -> stopRequested,
+                        m -> updateNote(getString(R.string.check_subject, m.title(this)), -1))) {
                     if (stopRequested) break;
-                    if (e.allWantedDone()) {
-                        boolean good = e.waiting().isEmpty();
-                        boolean pausedLeft = !e.pausedModules().isEmpty();
-                        // Same rule as pausing the last subject: paused subjects left over mean downloads are paused.
-                        if (good && pausedLeft) e.setPausedByUser(true);
-                        e.log(!good ? "Some subjects could not be checked. Download again to repair"
-                                : pausedLeft ? "Downloaded and checked; the paused subjects are waiting for you"
-                                : "All selected subjects downloaded and checked");
-                        e.setPausedByLimit(false);
-                        break;
-                    }
-                    checked = false;
-                    continue;
+                    boolean good = e.waiting().isEmpty();
+                    boolean pausedLeft = !e.pausedModules().isEmpty();
+                    if (good && pausedLeft) e.setPausedByUser(true);
+                    e.log(!good ? "Some subjects could not be checked. Download again to repair"
+                            : pausedLeft ? "Downloaded and checked; the paused subjects are waiting for you"
+                            : "All selected subjects downloaded and checked");
+                    e.setPausedByLimit(false);
+                    break;
                 }
                 if (!waitFor(2000)) break;
                 long[] wp = e.wantedProgress();
@@ -372,6 +372,8 @@ public class DownloadService extends JobService {
                     } catch (Exception ex) {
                         e.log("Internet Archive copy not available (" + ex.getMessage() + "); carrying on with other copies");
                     }
+                    checked = false;
+                    attempted.clear();
                     lastProgress = System.currentTimeMillis();
                 }
             }
@@ -416,6 +418,13 @@ public class DownloadService extends JobService {
         synchronized (controls) {
             timedOut = stopRequested = true;
             restartRequested = false;
+            // Android allows only a few seconds to stop. TorrentWork keeps the reservation
+            // through the resume write and native shutdown, even after onDestroy.
+            latestStartId = 0;
+            e.setWaitingForNetwork(false);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+            if (!e.pausedByUser() && !e.waiting().isEmpty()) notifyTimeLimit(e);
             e.cancelTransfers();
         }
     }

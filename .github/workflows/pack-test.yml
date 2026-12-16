@@ -1,4 +1,6 @@
 name: Pack test (Windows and Linux)
+# The runs API indexes PRs by head SHA. Record the merge SHA checkout actually tests.
+run-name: ${{ github.event_name == 'pull_request' && format('PR-{0}@{1}', github.event.number, github.sha) || '' }}
 
 # Builds a small partial pack from upstream downloads, signs it with a throwaway key,
 # then runs the launchers and checks on real Windows (x64 and ARM64) and Linux x64 machines.
@@ -15,7 +17,22 @@ on:
         default: false
   push:
     branches: [main]
-    paths: &pack-paths ["src/**", "scripts/**", "manifest/**", "research/**", "android/app/src/test/resources/MANIFEST.tsv", ".github/workflows/pack-test.yml"]
+    paths: &pack-paths
+      - "src/**"
+      - "scripts/**"
+      # Keep play_upload.py and mesh_lab.py: scripts/ci tests both offline.
+      - "!scripts/android_*.sh"
+      - "!scripts/local.env.example"
+      - "!scripts/make_icon.py"
+      - "!scripts/sign_apk.sh"
+      - "!scripts/seed*"
+      - "!scripts/offline*"
+      - "manifest/*.tsv"
+      - "research/zim_sizes.tsv"
+      - "research/hesperian_sizes.tsv"
+      - "research/om_countries_*.json"
+      - "android/app/src/test/resources/MANIFEST.tsv"
+      - ".github/workflows/pack-test.yml"
   pull_request:
     paths: *pack-paths
 
@@ -35,28 +52,64 @@ jobs:
     name: Prepare shared downloads
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
+      reuse: ${{ steps.pr.outputs.reuse }}
       key: ${{ steps.plan.outputs.key }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Check for a passing PR run on the identical tree
+        id: pr
+        if: github.event_name == 'push' && !github.event.forced
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_TREE: ${{ github.event.head_commit.tree_id }}
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          pr=$(timeout 10s gh api "$repo/commits/$GITHUB_SHA/pulls" | jq -r '
+            .[] | select(.merged_at and .base.ref == "main" and .merge_commit_sha == env.GITHUB_SHA)
+            | [.number, .head.sha] | @tsv') || exit 0
+          read -r number head <<< "$pr"
+          [[ $number =~ ^[0-9]+$ && $head =~ ^[0-9a-f]{40}$ ]] || exit 0
+          runs="$repo/actions/workflows/pack-test.yml/runs"
+          title=$(timeout 10s gh api "$runs?event=pull_request&head_sha=$head&per_page=1" |
+            jq -r '.workflow_runs[0] | select(.status == "completed" and .conclusion == "success")
+              | .display_title') || exit 0
+          [[ $title =~ ^PR-$number@([0-9a-f]{40})$ ]] || exit 0
+          tree=$(timeout 10s gh api "$repo/git/commits/${BASH_REMATCH[1]}" |
+            jq -r --arg head "$head" 'select(.parents[1].sha == $head) | .tree.sha') || exit 0
+          if [[ $tree =~ ^[0-9a-f]{40}$ && $tree == "$PUSH_TREE" ]]; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+            echo "PR #$number already passed on this tree ($tree)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: &build steps.pr.outputs.reuse != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: *build
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
       - id: plan
+        if: *build
         run: echo "key=ci-subset-v3-${{ env.AI_FLAG || 'ai' }}-${{ hashFiles('scripts/ci/fetch_subset.py', 'scripts/fetch_mapviewer.sh', 'manifest/*.tsv') }}" >> "$GITHUB_OUTPUT"
       # Populate the cache once, including on a cold, opt-in AI run. Each OS
       # checks every downloaded byte again before using it to build a pack.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: downloads
+        if: *build
         with:
           path: dl-cache
           key: ${{ steps.plan.outputs.key }}
           restore-keys: ci-subset-v3-${{ env.AI_FLAG || 'ai' }}-
           enableCrossOsArchive: true
-      - if: steps.downloads.outputs.cache-hit != 'true'
+      - if: steps.pr.outputs.reuse != 'true' && steps.downloads.outputs.cache-hit != 'true'
         run: scripts/ci/fetch_ci_subset.sh dl $AI_FLAG
 
   test:
     needs: inputs
+    if: needs.inputs.outputs.reuse != 'true'
     strategy:
       fail-fast: false
       matrix:

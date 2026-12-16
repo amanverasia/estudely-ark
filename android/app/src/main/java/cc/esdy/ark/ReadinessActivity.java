@@ -147,7 +147,8 @@ public final class ReadinessActivity extends ArkActivity {
             note(card, getString(s.manifestValid && s.files.missingFiles == 0
                     ? R.string.readiness_quick_check : R.string.readiness_check_repair));
             if (s.busy) note(card, busyReason(s));
-        } else if (!s.library.hasSaved()) note(card, getString(R.string.readiness_save_first));
+        } else if (!s.library.canRecheck) note(card, getString(R.string.readiness_save_first));
+        else if (s.available) note(card, getString(R.string.readiness_check_repair));
         action(card, R.string.readiness_verify, ACTION_VERIFY, s.canVerify(),
                 age != Readiness.Check.RECENT || !s.manifestValid || s.files.missingFiles > 0);
     }
@@ -178,7 +179,9 @@ public final class ReadinessActivity extends ArkActivity {
         if (s.available) {
             line(card, getString(R.string.details, library.storageName,
                     getString(R.string.available_size, gb(library.free))));
+            if (library.cleanupDeferred) note(card, library.recoveryMessage);
             if (s.phonePartials > 0) note(card, getString(R.string.readiness_phone_parts, gb(s.phonePartials)));
+            if (s.stages > 0) note(card, getString(R.string.stage_size, gb(s.stages)));
             if (space == Readiness.Space.SHORT) note(card, getString(R.string.readiness_short));
             if (space == Readiness.Space.LOW)
                 note(card, getString(R.string.readiness_low, gb(LibraryMover.MARGIN_BYTES)));

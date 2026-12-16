@@ -665,3 +665,121 @@ runner returned `INSTRUMENTATION_CODE: -1`.
   worked. Switched to light mode and opened the page 3 bookmark from Tools.
   **Run full check** verified both books. Offline readiness showed one paused
   download and no failures after restarting.
+
+## Android size and reliability audit (16 Dec 2026, development build)
+
+### Package measurements
+
+Rebuilt the unsigned 3.1 baseline and matched all five archived SHA-256 digests.
+The development build used JDK 21, SDK 36, Build Tools 36.0.0 and NDK r28c
+(`28.2.13676358`) on Linux. Two clean offline builds, the second with
+`--no-build-cache`, produced byte-identical unsigned APKs and bundle.
+
+| Output | 3.1 bytes | Development bytes | Reduction |
+|---|---:|---:|---:|
+| ARM64 APK | 76,055,281 | 32,613,563 | 57.1% |
+| ARMv7 APK | 68,651,297 | 28,788,439 | 58.1% |
+| x86_64 APK | 74,941,903 | 33,648,879 | 55.1% |
+| Universal APK | 206,211,417 | 82,670,409 | 59.9% |
+| App bundle | 68,617,318 | 65,978,582 | 3.8% |
+
+- `bundletool` 1.18.3 **estimated** a full download of 15,703,398 bytes, down
+  from 27,023,642 bytes, for Android 16, ARM64 with ARMv7 support, 420 dpi and
+  `en-IN`. The corresponding test-signed APK splits **measured** 33,923,719
+  bytes. These figures exclude books, caches and Android's compiled code.
+- The bundle includes 30,714,027 compressed bytes of diagnostic symbol metadata
+  that do not ship in the device splits. Validated the bundle and checked all
+  four APKs with `zipalign -c -P 16 4`. The torrent decompressed to the original
+  bytes; the signed manifest and signature matched in each archive.
+- Checked all 12 stripped ELF files and the ZIM wrapper dependencies. The
+  [package checks](../android/README.md#release-packages) rejected a one-byte
+  change to ARM64 `libzim.so` in both APK and bundle, and rejected an APK padded
+  past the 9,000,000-byte non-native budget.
+
+### Offline checks
+
+All 385 JVM tests passed, none skipped. Debug and release lint each reported
+0 errors and 33 warnings. The [device suite](../android/README.md#offline-emulator-checks)
+passed 36 checks in English and 36 in Hindi, none skipped, on a disposable
+Android 16 x86_64 emulator in airplane mode.
+
+- Rechecked signed books with missing and invalid local metadata, detected
+  same-length corruption and kept healthy books available in an incomplete
+  subject. A stale upgrade cancellation was refused. A completed Python archive
+  became readable while an unrelated file was stalled. Verified stage cleanup,
+  the last paused selection, network policy changes and foreground timeout.
+- With the engine blocked on storage, launch and Back completed in 1,478 ms
+  (English) and 1,562 ms (Hindi). Scanning 444 sparse Health paths took 102 and
+  163 ms. The next live progress snapshot reused the inventory. In the English
+  run, consecutive upload-only sessions increased process `rchar` by 4,944,002
+  and 1,065,086 bytes. These are process read counts, not physical disk traffic.
+- Exercised offline article search, interrupted phone copies, browser sharing,
+  PDF text and outlines, reader removal, a move to emulated external storage
+  and back, and loss of both WebView renderers. The hidden About panel in the
+  signed Water Treatment archive did not appear in Ask Ark citations. Grouped
+  subject descriptions exposed pause, failure and live percentage in both languages.
+- In Android WebView, replacing Delhi with Mumbai and immediately pressing
+  Enter no longer selected Delhi. Launch through the second result took 924 ms
+  in English and 1,099 ms in Hindi. This used a 557,822-row, 26,627,395-byte
+  **proxy** with a different digest from the signed index and a stub map.
+- On R8 x86_64 splits signed with a test key, checked notification navigation,
+  process recreation during drive selection, reuse of two signed books from a
+  partial pack, ZIM article search and rotation, PDF zoom and page text, and
+  backup merge and replacement through the document picker. A retained article
+  adopted dark mode. After installing the final splits over the test build,
+  both books remained and `list` returned eight articles including **List Objects**.
+- JVM fault tests covered interrupted restore writes and cleanup, stale personal
+  edits, multipart backup limits, drive and web copy failures, and simulated
+  card removal and replacement. Two bad files stopped a drive import without
+  losing the earlier verified book or its count in the summary.
+
+The signed upgrade and ARM64 translation checks follow below.
+
+## Android 3.1.1 signed release checks (16 Dec 2026)
+
+Two clean offline builds with JDK 21, SDK 36, Build Tools 36.0.0 and NDK r28c
+produced byte-identical unsigned APKs and bundle. Both builds disabled the
+Gradle build cache; the second also disabled the configuration cache. All
+385 JVM tests passed, none skipped. Debug and release lint each reported
+0 errors and 33 warnings.
+
+| Installer | Version code | Signed bytes measured |
+|---|---:|---:|
+| Universal | 3110 | 82,699,134 |
+| ARMv7 | 3111 | 28,815,672 |
+| ARM64 | 3112 | 32,641,328 |
+| x86_64 | 3113 | 33,677,604 |
+
+- `apksigner` verified v2 and v3 signatures with the published certificate.
+  `apksigcopier` 1.1.1 on Python 3.12 reproduced each signed APK byte for byte
+  from its unsigned build and extracted signature. All four passed 16 KiB
+  alignment checks. The native libraries matched the pinned hashes, and the
+  torrent, signed manifest and signature matched the source files.
+- The signed Play bundle measured 66,000,247 bytes. Its JAR signature matched
+  the release certificate. All 211 original entries matched, with just three
+  signature files added. `bundletool` 1.18.3 validated the bundle and confirmed
+  identical manifest and configuration before and after signing. The upload
+  dry run verified `cc.esdy.ark` (3110) and 356 characters of release notes.
+  The app retains the same 13 permissions as 3.1, six optional hardware
+  features and both languages without language splits.
+- **Offline upgrade, Android 16 x86_64 (3103 → 3113).** Installed the published
+  3.1 APK, imported Python Docs and chapter 1 of *Where There Is No Doctor*
+  from a partial pack and rebooted the emulator before updating. The app ID
+  and first install time stayed the same. Dark mode, recent searches, both
+  bookmarks, PDF page 3, **Continue reading** on `asyncio` and a paused
+  Food and growing download survived. `python` found the saved book and eight
+  articles. Opened **General Python FAQ** and zoomed the PDF. Ask Ark opened
+  `local traditions` on page 2 without adding the question to recent searches.
+  The full check verified both books. After a cold restart the queue still
+  showed one paused download and no failures.
+- **ARM64 APKs under translation (3102 → 3112).** On a fresh app installation
+  on the same offline emulator, Android's `libndk_translation.so` ran the
+  ARM64 builds. As with x86_64, the 3.1 APK matched its published SHA-256.
+  The upgrade retained the app ID, first install time, two books, FAQ
+  bookmark, recent search and paused download. Search returned eight articles,
+  the bookmarked article and PDF opened, and both books passed a full check.
+  Resuming the queue waited for unmetered Wi-Fi, then pausing worked again.
+
+Still unverified: physical ARM64 and ARMv7 devices, older supported Android
+versions, real removable storage, profiling the signed map index on Android
+and reproduction through the F-Droid recipe.

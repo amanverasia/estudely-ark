@@ -24,9 +24,11 @@ final class LibrarySearch {
 
     /** A result may outlive a storage move. Resolve the current file only when the user opens it. */
     static Intent reader(Context context, String book, String entry) {
+        if (entry == null || entry.isEmpty()) return null;
         File file = LibraryEngine.get(context).readableBook(book);
+        // Exact-place mode refuses a missing entry instead of silently opening the home page.
         return file == null ? null : new Intent(context, ZimActivity.class)
-                .putExtra("path", file.getAbsolutePath()).putExtra("entry", entry);
+                .putExtra("path", file.getAbsolutePath()).putExtra("entry", entry).putExtra("bookmark", true);
     }
 
     void search(Context context, LibrarySearchWork.Request request, String text, Results results) {
@@ -74,13 +76,14 @@ final class LibrarySearch {
             List<ZimSearch.Result> rows = new ArrayList<>();
             Archive archive = null;
             try {
-                archive = new Archive(file.getAbsolutePath());
+                archive = ZimArchives.open(file);
                 if (request.isCancelled()) return;
                 ModuleActivity.loadTitle(file, archive);
                 if (!titles.contains(book) && query.matchesTitle(ModuleActivity.displayName(file))) extra.add(book);
                 int limit = Math.min(PER_ARCHIVE, max - total);
                 for (ZimSearch.Result row : ZimSearch.find(archive, text, limit, request::isCancelled)) {
-                    if (!row.pdf) rows.add(row); // Embedded PDFs require extraction in the archive reader.
+                    // Embedded PDFs require extraction in the archive reader.
+                    if (!row.pdf && row.path != null && !row.path.isEmpty()) rows.add(row);
                 }
             } catch (Exception | StackOverflowError e) {
                 missing = true;

@@ -72,6 +72,19 @@ public class TorrentWorkTest {
         }
     }
 
+    @Test public void deferredPolicyIsReconciledOnlyAfterTheFinalWorkerReleasesItsReservation() {
+        CountDownLatch old = new CountDownLatch(1), idle = new CountDownLatch(1);
+        List<String> events = new ArrayList<>();
+        work.download(() -> await(old), () -> events.add("premature"));
+        work.download(() -> events.add("replacement"), () -> {
+            events.add(work.isDownloading() ? "busy" : "idle");
+            idle.countDown();
+        });
+        old.countDown();
+        assertTrue(await(idle));
+        assertEquals(List.of("replacement", "idle"), events);
+    }
+
     private static boolean await(CountDownLatch latch) {
         try {
             return latch.await(5, TimeUnit.SECONDS);

@@ -28,19 +28,24 @@ tools/lt-venv/bin/python scripts/make_torrent.py release/Estudely-Ark-vX.Y-YYYY-
 scripts/sync_torrent.sh release/Estudely-Ark-vX.Y-YYYY-MM.torrent.json   # copy + verify every torrent copy and the site magnet
 ```
 
-`.github/workflows/pack-test.yml` builds a partial pack, checks the launchers on Windows and Linux, and makes a test torrent on Linux. Both runners verify a shared download cache. AI is opt-in on manual runs. To inspect the inputs offline, run `scripts/ci/fetch_ci_subset.sh dl --no-ai --dry-run` with Python 3.13.
+### Continuous integration
+
+- [Pack test](.github/workflows/pack-test.yml) builds a partial pack, checks the launchers on Windows and Linux x64, and makes a test torrent on Linux. Both runners verify a shared download cache. Windows ARM64 and AI are opt-in on manual runs. To inspect the inputs offline, run `scripts/ci/fetch_ci_subset.sh dl --no-ai --dry-run` with Python 3.13.
+- [Android test](.github/workflows/android-test.yml) runs unit tests and lint, compiles the device tests and builds unsigned release APKs with NDK `28.2.13676358`. [Device checks](android/README.md) run separately.
+
+Both workflows run in full on relevant pull requests, direct pushes to `main` and manual dispatches. On a merge, each workflow checks its own latest PR run for that head commit. It reuses a success only when the PR merged at the pushed commit and the tested merge tree matches the pushed tree, including for squash merges. Missing or inconclusive evidence triggers a full run. Use **Run workflow** to force a fresh build.
 
 ## Android app
 
 Download: [Google Play](https://play.google.com/store/apps/details?id=cc.esdy.ark) or the [latest GitHub release](https://github.com/amanverasia/estudely-ark/releases/latest). An F-Droid listing is planned for early 2027. Android 8.0 or newer. Signing certificate SHA-256 `9cf9432f4270f8c3a54c677b349b319ea2981d93fb227e1f483fa47de680447d`.
 
-The app (`cc.esdy.ark`, source in `android/`, Java with libkiwix, libtorrent4j and BouncyCastle) checks files from the v1 torrent against the signed manifest with the release key built into the app. It reads ZIM archives, PDFs and the India map offline. Downloads wait for Wi-Fi unless the user allows mobile data. Optional background seeding requires charging and an unmetered network.
+The app (`cc.esdy.ark`, source in `android/`, Java with libzim, libtorrent4j and BouncyCastle) checks files from the v1 torrent against the signed manifest with the release key built into the app. It reads ZIM archives, PDFs and the India map offline. Downloads wait for Wi-Fi unless the user allows mobile data. Optional background seeding requires charging and an unmetered network.
 
-[Android 3.1](docs/publishing/release-notes-v3.1.md) opens on Quick Find. Search saved book and PDF titles alongside articles, or use the built-in catalogue before your first download. Switch to [Ask Ark](docs/ASK-ARK.md) for passages with citations. Ark saves up to four recent searches on your phone and keeps questions out of that list.
+[Android 3.1.1](docs/publishing/release-notes-v3.1.1.md) opens on Quick Find. Search saved book and PDF titles alongside articles, or use the built-in catalogue before your first download. Switch to [Ask Ark](docs/ASK-ARK.md) for passages with citations. Ark saves up to four recent searches on your phone and keeps questions out of that list.
 
 Open **Tools** to check your library, use the map, study, [share a local reading room](docs/PHONE-TO-PHONE.md), find bookmarks and notes, import books or back up reading data. You can also [reuse files from a drive](docs/EDITION-UPGRADES.md). [Mesh research](docs/MESH-LAB.md) runs separately as a simulation.
 
-Build (a Linux machine with JDK 21 and the Android SDK; copy `scripts/local.env.example` to `scripts/local.env` first):
+Build (a Linux machine with JDK 21, Android SDK 36, Build Tools 36.0.0 and NDK r28c; copy `scripts/local.env.example` to `scripts/local.env` first):
 
 ```sh
 scripts/android_sync.sh assembleDebug                    # debug build, app ID cc.esdy.ark.debug
@@ -49,7 +54,7 @@ scripts/android_sync.sh assembleRelease bundleRelease     # unsigned per-ABI + u
 scripts/sign_apk.sh                                       # maintainer only: signs with the release key
 ```
 
-F-Droid's build of 2.0 reproduced our APKs. For 3.1, applying the release signatures to our unsigned builds reproduced all four signed APKs byte for byte. Store text and screenshots: `fastlane/metadata/android/en-US/`. Release steps: [docs/publishing/CHECKLIST.md](docs/publishing/CHECKLIST.md). Test results: [docs/PROTOTYPE-RESULTS.md](docs/PROTOTYPE-RESULTS.md). Privacy policy: https://ark.esdy.cc/privacy
+F-Droid's build of 2.0 reproduced our APKs. For 3.1.1, applying the release signatures to our unsigned builds reproduced all four signed APKs byte for byte. Store text and screenshots: `fastlane/metadata/android/en-US/`. Release steps: [docs/publishing/CHECKLIST.md](docs/publishing/CHECKLIST.md). Test results: [docs/PROTOTYPE-RESULTS.md](docs/PROTOTYPE-RESULTS.md). Privacy policy: https://ark.esdy.cc/privacy
 
 ## Status
 
@@ -58,10 +63,11 @@ F-Droid's build of 2.0 reproduced our APKs. For 3.1, applying the release signat
 - [Android 2.4](docs/publishing/release-notes-v2.4.md) on 15 December 2026: Hindi interface, PDF page jumps, chapter links and selectable text, download controls and fixes for long transfers.
 - [Android 3.0](docs/publishing/release-notes-v3.0.md): signed and [tested directly over 2.4](docs/PROTOTYPE-RESULTS.md#android-30-signed-release-checks-15-dec-2026) on 15 December 2026.
 - [Android 3.1](docs/publishing/release-notes-v3.1.md) (Quick Find and the Tools drawer): signed and [tested over 3.0](docs/PROTOTYPE-RESULTS.md#android-31-signed-release-checks-16-dec-2026) on 16 December 2026. Install the update over your existing copy to keep your library and reading data.
+- [Android 3.1.1](docs/publishing/release-notes-v3.1.1.md): smaller installers, independent book checks, interrupted import and backup recovery, and fixes for readers, search and downloads. Signed and [tested over 3.1](docs/PROTOTYPE-RESULTS.md#android-311-signed-release-checks-16-dec-2026) on 16 December 2026.
 - Bugs and questions: [GitHub issues](https://github.com/amanverasia/estudely-ark/issues).
 
 ## Licence
 
-Code in this repository: GNU General Public License v3.0 or later ([LICENSE](LICENSE)); the Android app links libkiwix (GPL-3.0). Copyright 2026 Aman Verasia.
+Code in this repository: GNU General Public License v3.0 or later ([LICENSE](LICENSE)); the Android app uses the libzim bindings from the libkiwix Android package (GPL-3.0). Copyright 2026 Aman Verasia.
 
 The pack's content is not in this repository and keeps its own licences (Wikipedia CC BY-SA, Hesperian, PhET and iFixit non-commercial, OpenStreetMap ODbL, and others), listed in the pack's credits. The pack and the app are free and stay free.

@@ -2,6 +2,7 @@ package cc.esdy.ark;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -10,6 +11,30 @@ import org.junit.Test;
 
 /** Unit tests for PdfActivity bitmap render bounds and cache sizing. */
 public class PdfRenderSizeTest {
+    @Test public void noRenderBeforeTheViewportHasRoomForAPage() {
+        assertEquals(0, PdfActivity.pageWidth(0, 1f, 24));
+        assertEquals(0, PdfActivity.pageWidth(25, 1f, 24));
+        assertEquals(1056, PdfActivity.pageWidth(1080, 1f, 24));
+        assertEquals(1596, PdfActivity.pageWidth(1080, 1.5f, 24));
+    }
+
+    @Test public void delayedCompletionCannotReplaceARecycledResizedOrReboundRow() {
+        PdfActivity.RenderKey small = new PdfActivity.RenderKey(3, 880);
+        PdfActivity.RenderKey next = new PdfActivity.RenderKey(4, 880);
+        PdfActivity.RenderKey zoom = new PdfActivity.RenderKey(3, 2200);
+        PdfActivity.RenderKey larger = new PdfActivity.RenderKey(3, 2700);
+        assertTrue(small.matches(small, 880));
+        assertFalse(small.matches(next, 880));
+        assertFalse(small.matches(small, 2200)); // zoom changed; adapter has not rebound yet
+        assertFalse(small.matches(zoom, 2200));
+        assertNotEquals(small.cacheKey(), zoom.cacheKey());
+        assertNotEquals(small.cacheKey(), next.cacheKey());
+        assertEquals(zoom.cacheKey(), larger.cacheKey()); // both reuse the capped bitmap
+        assertFalse(zoom.matches(larger, 2700));
+        assertFalse(small.matches(new PdfActivity.RenderKey(3, 880), 880)); // zoomed back
+        assertTrue(larger.matches(larger, 2700));
+    }
+
     @Test public void normalPagesKeepRequestedWidthUpToMax() {
         int[] phone = PdfActivity.renderSize(1080, 595, 842);
         assertNotNull(phone);

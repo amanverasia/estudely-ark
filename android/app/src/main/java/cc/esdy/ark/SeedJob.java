@@ -25,10 +25,17 @@ public class SeedJob extends JobService {
     public static void schedule(Context c, boolean on) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (!on) { TorrentWork.shared.stopSeeding(); js.cancel(ID); return; }
-        js.schedule(new JobInfo.Builder(ID, new ComponentName(c, SeedJob.class))
+        JobInfo pending = js.getPendingJob(ID);
+        ComponentName service = new ComponentName(c, SeedJob.class);
+        long interval = 30 * 60_000L;
+        // Rescheduling the same ID can interrupt a seed session just because the UI reopened.
+        if (pending != null && service.equals(pending.getService()) && pending.isPeriodic()
+                && pending.getIntervalMillis() == interval && pending.isRequireCharging()
+                && pending.isPersisted() && pending.getNetworkType() == JobInfo.NETWORK_TYPE_UNMETERED) return;
+        js.schedule(new JobInfo.Builder(ID, service)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
                 .setRequiresCharging(true)
-                .setPeriodic(30 * 60_000L)
+                .setPeriodic(interval)
                 .setPersisted(true)
                 .build());
     }
@@ -37,7 +44,7 @@ public class SeedJob extends JobService {
         LibraryEngine e = LibraryEngine.get(this);
         synchronized (e) {
             String skip = !e.sharingOn() ? "switched off" : e.pausedByUser() ? "downloads paused by you"
-                    : e.isMoving() ? "library move in progress" : !e.storageAvailable() ? "library storage unavailable"
+                    : e.isMoving() || e.moveCleanupDeferred() ? "library move in progress" : !e.storageAvailable() ? "library storage unavailable"
                     : isActive() || DownloadService.isRunning() || PackServerService.isRunning()
                             || ImportService.isRunning() || e.isRunning() || e.isRechecking() ? "busy"
                     : e.verified().isEmpty() ? "nothing downloaded" : !conditionsHold(this) ? "outside sharing conditions" : null;

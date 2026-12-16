@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bookmark_invalid_text">यह टेक्स्ट या जगह सेव नहीं हो सकी। टेक्स्ट जाँचकर फिर कोशिश करें।</string>
+    <string name="bookmark_marks_full">सीमा: 5,000 बुकमार्क। पहले बैकअप लें, फिर नया बुकमार्क जोड़ने के लिए कोई बुकमार्क हटाएँ।</string>
+    <string name="bookmark_lists_full">सीमा: 512 सूचियाँ। कोई सूची हटाएँ या मौजूदा सूची इस्तेमाल करें।</string>
+    <string name="bookmark_members_full">सीमा: सभी सूचियों में कुल 50,000 प्रविष्टियाँ। जगह बनाने के लिए किसी सूची से एक बुकमार्क हटाएँ।</string>
+    <string name="bookmark_highlights_full">सीमा: 50,000 हाइलाइट। पहले बुकमार्क में जाकर कोई हाइलाइट हटाएँ।</string>
+    <string name="bookmark_bytes_full">इस बदलाव से बैकअप की 8 MiB की सीमा पार हो जाएगी। बैकअप लें, फिर नोट छोटे करें या कुछ सेव किए हुए आइटम हटाएँ।</string>
+    <string name="bookmark_checking">बैकअप की जगह जाँची जा रही है। कुछ भी सेव नहीं हुआ। थोड़ी देर बाद फिर कोशिश करें।</string>
+    <string name="bookmark_unreadable">बैकअप की जगह नहीं जाँच पाए। ‘बैकअप लें और वापस लाएँ’ में अपना सेव किया हुआ डेटा जाँचें।</string>
+    <string name="portable_prepare_error">Ark आपका पूरा सेव किया हुआ डेटा नहीं पढ़ पाया। बुकमार्क और अभ्यास जाँचकर फिर कोशिश करें। कोई बैकअप नहीं बना।</string>
+    <string name="portable_parts_needed">आपका डेटा एक बैकअप की 8 MiB या आइटम की सीमा से ज़्यादा है। पूरा डेटा अलग-अलग हिस्सों में सेव कर सकते हैं।</string>
+    <string name="portable_save_parts">सभी हिस्से ZIP में सेव करें</string>
+    <string name="portable_parts_hint">ZIP सँभालकर रखें। फ़ाइल मैनेजर में इसे निकालें और जिस हिस्से को वापस लाना है उसकी .arkbackup फ़ाइल चुनें। सूचियाँ पूरी रखने के लिए कुछ बुकमार्क दोहराए जाते हैं। सिर्फ़ उतने हिस्से मिलाएँ जो सीमा में समाएँ। डेटा बदलने पर इस फ़ोन का बाकी डेटा मिट जाएगा।</string>
+    <string name="portable_parts_saved">सभी हिस्से सेव हो गए। ZIP सँभालकर रखें। वापस लाने के लिए बैकअप चुनने से पहले ZIP से फ़ाइलें निकालें।</string>
+</resources>

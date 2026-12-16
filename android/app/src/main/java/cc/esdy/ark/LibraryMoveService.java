@@ -96,7 +96,7 @@ public class LibraryMoveService extends Service {
                     getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, note(phase, -1));
                 }
             });
-            result = getString(R.string.move_complete, engine.storageName());
+            result = engine.moveCleanupDeferred() ? engine.recoveryMessage() : getString(R.string.move_complete, engine.storageName());
         } catch (InterruptedException e) {
             if (!timedOut) result = cancelRequested ? getString(R.string.move_cancelled) : getString(R.string.move_interrupted);
         } catch (Exception e) {

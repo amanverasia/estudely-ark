@@ -10,7 +10,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -62,14 +61,15 @@ public final class LibraryEngine {
 
     public final ModuleCatalog catalog;
     public final TorrentInfo ti;
-    private final byte[] torrentBytes;
     private final Context appContext;
     private volatile File saveDir;
-    private final File stateDir, resumeFile;
+    private final File stateDir, resumeFile, seedResumeFile;
     private final SharedPreferences prefs;
     private final LibraryRecheck recheck = new LibraryRecheck();
+    private long inventoryGeneration;
     private final LibraryMover.Journal moveJournal;
-    private volatile boolean moving, recovering, moveRecoveryPending;
+    private boolean recoveryScheduled;
+    private volatile boolean moving, recovering, moveRecoveryPending, cleanupDeferred;
     private volatile String recoveryMessage = "";
     private final List<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
     private final List<String> trackers = new ArrayList<>(), webSeeds = new ArrayList<>();
@@ -105,16 +105,20 @@ public final class LibraryEngine {
 
     private LibraryEngine(Context c) {
         appContext = c.getApplicationContext();
+        byte[] torrentBytes;
         try (InputStream in = c.getAssets().open(TORRENT_ASSET)) { torrentBytes = readAll(in); }
         catch (IOException e) { throw new IllegalStateException(e); }
         ti = new TorrentInfo(torrentBytes);
         prefs = c.getSharedPreferences("library", Context.MODE_PRIVATE);
+        // Earlier versions could leave sharing blocked after removing the last paused selection.
+        if (pausedByUser() && verified().containsAll(selected())) setPausedByUser(false);
         saveDir = new File(prefs.getString("storagePath", c.getFilesDir().getAbsolutePath()));
         stateDir = new File(c.getFilesDir(), "engine");
         stateDir.mkdirs();
         resumeFile = new File(stateDir, "resume.dat");
-        moveJournal = new LibraryMover.Journal(new File(stateDir, "move.journal"));
-        moveRecoveryPending = moveJournal.read() != null;
+        seedResumeFile = new File(stateDir, "seed-resume.dat");
+        moveJournal = LibraryStorage.moveJournal(appContext, new File(stateDir, "move.journal"));
+        moveRecoveryPending = !moveJournal.isClear();
         if (moveRecoveryPending) recoveryMessage = appContext.getString(R.string.recovery_initial);
         FileStorage fs = ti.files();
         int totalFiles = fs.numFiles();
@@ -187,8 +191,10 @@ public final class LibraryEngine {
 
     /** Write the three related sets in one preference edit; older folder-only selections need no migration. */
     private SharedPreferences.Editor choices(Set<String> ids, Set<String> ready, Set<String> paused) {
+        inventoryGeneration++;
         LibrarySelection.foldBooks(catalog, ids, ready);
         SharedPreferences.Editor edit = prefs.edit();
+        if (ready.containsAll(ids)) edit.remove("pausedByUser").remove("pausedByLimit");
         for (String old : selected()) {
             if (!ids.contains(old)) edit.remove("progress:" + old).remove("failed:" + old);
         }
@@ -219,7 +225,7 @@ public final class LibraryEngine {
         prefs.edit().putStringSet("pausedModules", LibrarySelection.prunePaused(set, selected(), verified())).apply();
         reprioritize();
         ModuleCatalog.Module m = catalog.find(id);
-        if (paused && waiting().isEmpty()) setPausedByUser(true);
+        if (paused && waiting().isEmpty() && !pausedModules().isEmpty()) setPausedByUser(true);
         log(m.id + (paused ? " paused" : " resumed"));
     }
 
@@ -269,13 +275,18 @@ public final class LibraryEngine {
 
     /** Invalidate before the first write, even if a repair is interrupted or leaves the selection unchanged. */
     synchronized void prepareImport() throws IOException {
-        if (!prefs.edit().remove("resumeFor").putBoolean("recheckDisk", true).commit())
+        inventoryGeneration++;
+        if (!invalidateResume().commit())
             throw new IOException("Could not reset saved download state before import");
+    }
+
+    private SharedPreferences.Editor invalidateResume() {
+        return prefs.edit().remove("resumeFor").remove("seedResumeFor").putBoolean("recheckDisk", true);
     }
 
     /** True when nothing is using or moving the library, so an import may write into it. */
     public synchronized boolean importAllowed() {
-        return storageAvailable() && !isRunning() && !DownloadService.isRunning()
+        return !cleanupDeferred && storageAvailable() && !isRunning() && !DownloadService.isRunning()
                 && !SeedJob.isActive() && !ImportService.isRunning() && !isRechecking()
                 && !PackServerService.isRunning() && !LibraryMoveService.isRunning();
     }
@@ -318,7 +329,9 @@ public final class LibraryEngine {
     }
 
     public boolean pausedByUser() { return prefs.getBoolean("pausedByUser", false); }
-    public void setPausedByUser(boolean on) { prefs.edit().putBoolean("pausedByUser", on).apply(); }
+    public synchronized void setPausedByUser(boolean on) {
+        prefs.edit().putBoolean("pausedByUser", on && !verified().containsAll(selected())).apply();
+    }
 
     public boolean mobileDataAllowed() { return prefs.getBoolean("mobileData", false); }
     public void setMobileDataAllowed(boolean on) { prefs.edit().putBoolean("mobileData", on).apply(); }
@@ -355,10 +368,23 @@ public final class LibraryEngine {
 
     static String selectionKey(Set<String> ids) { return String.join(",", new java.util.TreeSet<>(ids)); }
 
-    private synchronized void markVerified(String id, boolean ok) {
-        Set<String> v = verified();
-        if (ok) v.add(id); else v.remove(id);
-        choices(selected(), v, pausedModules()).apply();
+    /** Publish at one boundary. A failed subject may still contain independently checked books. */
+    private synchronized void recordCheck(ModuleCatalog.Module module, boolean ok, Set<String> goodBooks) {
+        Set<String> ids = selected(), ready = verified();
+        if (!ids.contains(module.id)) return;
+        if (ok) {
+            ready.add(module.id);
+        } else {
+            ready.remove(module.id);
+            if (!module.isBook()) {
+                ready.removeIf(module::contains);
+                ready.addAll(goodBooks);
+                ids.addAll(goodBooks);
+            }
+        }
+        SharedPreferences.Editor edit = choices(ids, ready, pausedModules());
+        if (!ok) edit.remove("seedResumeFor").putBoolean("recheckDisk", true);
+        edit.putBoolean("failed:" + module.id, !ok).apply();
     }
 
     /** Relative path inside the pack folder, or null for pad files. */
@@ -390,35 +416,44 @@ public final class LibraryEngine {
     public boolean isMoving() { return moving || recovering; }
     public boolean isRecovering() { return recovering; }
     public boolean moveNeedsRecovery() { return moveRecoveryPending; }
+    boolean moveCleanupDeferred() { return cleanupDeferred; }
     public String recoveryMessage() { return recoveryMessage; }
+
+    // A checked active tree is safe to read while its old volume is absent. Keep it unchanged
+    // until we can compare both sides again; in particular, don't let a new move reuse the journal.
+    private synchronized void recoveryResult(LibraryMover.Result result) {
+        cleanupDeferred = result == LibraryMover.Result.DEFERRED;
+        moveRecoveryPending = result == LibraryMover.Result.BLOCKED;
+        recoveryMessage = cleanupDeferred ? appContext.getString(R.string.move_cleanup_deferred)
+                : moveRecoveryPending ? appContext.getString(R.string.recovery_attention) : "";
+        inventoryGeneration++;
+    }
 
     /** Starts interrupted-move recovery away from the UI thread. Safe to call again when the user returns/reinserts a card. */
     public synchronized void recoverInBackground() {
-        if (recovering || moving || ImportService.isRunning()) return;
-        if (moveJournal.read() == null) { moveRecoveryPending = false; return; }
-        moveRecoveryPending = true;
-        if (!LibraryStorage.available(appContext, saveDir)) {
-            recoveryMessage = appContext.getString(R.string.recovery_storage, storageName());
-            return;
-        }
-        recovering = true;
+        if ((!moveRecoveryPending && !cleanupDeferred) || recoveryScheduled || moving || ImportService.isRunning()
+                || isRunning() || isRechecking() || PackServerService.isRunning() || SeedJob.isActive()) return;
+        recoveryScheduled = true;
         new Thread(() -> {
             try {
-                String result = LibraryMover.recover(moveJournal, packDir());
-                if (moveJournal.isClear()) {
-                    moveRecoveryPending = false;
-                    recoveryMessage = "";
-                    if (result != null) log("Library move: " + result);
-                } else {
-                    recoveryMessage = result == null ? appContext.getString(R.string.recovery_attention)
-                            : appContext.getString(R.string.recovery_storage, storageName());
-                    log("Library move: " + recoveryMessage);
+                // A mount probe can itself block. Don't hide the checked library just to look for
+                // its old card on every resume. Both pending states already exclude new writers.
+                if (cleanupDeferred && !moveJournal.bothMounted()) return;
+                if (!LibraryStorage.available(appContext, saveDir)) {
+                    recoveryMessage = appContext.getString(R.string.recovery_storage, storageName());
+                    return;
                 }
+                recovering = true;
+                recoveryResult(LibraryMover.recover(moveJournal, packDir()));
             } catch (IOException e) {
+                recoveryResult(LibraryMover.Result.BLOCKED);
                 recoveryMessage = appContext.getString(R.string.recovery_error, e.getMessage());
-                log("Library move needs attention: " + e.getMessage());
             } finally {
-                recovering = false;
+                synchronized (LibraryEngine.this) {
+                    recovering = false;
+                    recoveryScheduled = false;
+                }
+                log("Library move: " + (recoveryMessage.isEmpty() ? "recovery complete" : recoveryMessage));
             }
         }, "library-move-recovery").start();
     }
@@ -430,7 +465,9 @@ public final class LibraryEngine {
     public void moveLibrary(File targetRoot, LibraryMover.Progress progress) throws IOException, InterruptedException {
         synchronized (this) {
             if (moving) throw new IllegalStateException(appContext.getString(R.string.move_wait));
-            if (recovering || moveRecoveryPending) throw new IllegalStateException(appContext.getString(R.string.move_recover_first));
+            if (isRechecking()) throw new IllegalStateException(appContext.getString(R.string.check_wait));
+            if (recovering || moveRecoveryPending || cleanupDeferred)
+                throw new IllegalStateException(appContext.getString(R.string.move_recover_first));
             if (ImportService.isRunning()) throw new IllegalStateException(appContext.getString(R.string.import_wait));
             if (session != null || stopping || DownloadService.isRunning() || SeedJob.isActive()
                     || PackServerService.isRunning())
@@ -442,6 +479,7 @@ public final class LibraryEngine {
             if (saveDir.getAbsolutePath().equals(targetRoot.getAbsolutePath()))
                 throw new IOException(appContext.getString(R.string.move_same_storage, target.name));
             moving = true;
+            inventoryGeneration++;
         }
         final File sourceRoot = saveDir;
         final boolean[] switched = {false};
@@ -450,33 +488,31 @@ public final class LibraryEngine {
             if (!from.exists() && !from.mkdirs()) throw new IOException(appContext.getString(R.string.move_folder_error));
             File to = new File(targetRoot, ti.name());
             LibraryStorage.Location target = LibraryStorage.current(appContext, targetRoot);
-            LibraryMover.move(from, to, moveJournal, targetRoot.getUsableSpace(), target.removable, progress, () -> {
+            LibraryMover.Result result = LibraryMover.move(from, to, moveJournal, targetRoot.getUsableSpace(), target.removable, progress, () -> {
                 // Resume data can contain the old save path. Drop it before the durable switch; a later download
                 // simply checks the files at the new location. Failure here leaves the source active.
                 if (resumeFile.exists() && !resumeFile.delete()) throw new IOException(appContext.getString(R.string.move_state_error));
-                if (!prefs.edit().putString("storagePath", targetRoot.getAbsolutePath()).commit())
+                if (!invalidateResume().putString("storagePath", targetRoot.getAbsolutePath()).commit()) {
+                    // A failed SharedPreferences commit still changes the in-memory map.
+                    prefs.edit().putString("storagePath", sourceRoot.getAbsolutePath()).commit();
                     throw new IOException(appContext.getString(R.string.move_save_error));
+                }
                 saveDir = targetRoot;
                 switched[0] = true;
                 ReadingHistory.rewriteRoot(appContext, new File(sourceRoot, ti.name()).getAbsolutePath(),
                         new File(targetRoot, ti.name()).getAbsolutePath());
-                prefs.edit().remove("resumeFor").apply();
             });
-            log("Library moved to " + storageName());
+            recoveryResult(result);
+            if (moveRecoveryPending) throw new IOException(recoveryMessage);
+            log(cleanupDeferred ? recoveryMessage : "Library moved to " + storageName());
         } catch (IOException | InterruptedException | RuntimeException e) {
-            boolean recovered = false;
+            LibraryMover.Result result = LibraryMover.Result.BLOCKED;
             try {
-                if (LibraryStorage.available(appContext, saveDir)) {
-                    String message = LibraryMover.recover(moveJournal, packDir());
-                    recovered = true;
-                    if (message != null) log("Library move: " + message);
-                }
+                result = LibraryMover.recover(moveJournal, packDir());
             } catch (IOException cleanup) { e.addSuppressed(cleanup); }
-            // The durable switch had already happened, and recovery completed its cleanup. This is a success,
-            // not a misleading failure merely because the first DELETE journal write or deletion was interrupted.
-            boolean sourceRemoved = !new File(sourceRoot, ti.name()).exists();
-            if (switched[0] && recovered && moveJournal.isClear() && sourceRemoved && packDir().isDirectory()) {
-                log("Library moved to " + storageName());
+            recoveryResult(result);
+            if (switched[0] && (result == LibraryMover.Result.FINISHED || cleanupDeferred)) {
+                log(cleanupDeferred ? recoveryMessage : "Library moved to " + storageName());
                 return;
             }
             throw e;
@@ -493,16 +529,16 @@ public final class LibraryEngine {
     void startSharing() { start(true); }
 
     private synchronized void start(boolean sharing) {
-        if (session != null || stopping) return;
+        if (session != null || stopping || webActive) return;
         if (ImportService.isRunning()) { log("Wait for the import to finish"); return; }
         if (isMoving()) { log("Wait for the library move to finish"); return; }
-        if (moveRecoveryPending) { log(recoveryMessage); return; }
+        if (moveRecoveryPending || cleanupDeferred) { log(recoveryMessage); return; }
         if (!LibraryStorage.available(appContext, saveDir)) {
             log(storageName() + " is unavailable. Reinsert it to use your library; no files were deleted");
             return;
         }
         uploadOnly = sharing;
-        boolean webOnly = !sharing && BuildConfig.DEBUG && testWebSeedOnly;
+        boolean webOnly = BuildConfig.DEBUG && testWebSeedOnly;
         SettingsPack s = new SettingsPack();
         s.setEnableDht(!webOnly && AppSettings.dht(appContext));
         s.setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), !webOnly);
@@ -551,15 +587,23 @@ public final class LibraryEngine {
         // prioritizeFiles call (seen on a Pixel: four new modules ignored, the old Food-only selection "100%").
         // So resume data saved for a different selection is dropped; the check from disk takes seconds.
         boolean recheck = prefs.getBoolean("recheckDisk", false);
-        boolean useResume = !recheck && resumeFile.isFile() && selectionKey(ids).equals(prefs.getString("resumeFor", ""));
-        if (!uploadOnly && !useResume && (recheck || resumeFile.isFile())) {
+        String key = selectionKey(ids);
+        File resume = !recheck && resumeFile.isFile() && key.equals(prefs.getString("resumeFor", "")) ? resumeFile : null;
+        // After an import the next *download* must still check disk. A sharing job can reuse its
+        // own checked pieces, but an upload-only mode or a shorter selection must never leak back.
+        if (uploadOnly && seedResumeFile.isFile() && key.equals(prefs.getString("seedResumeFor", "")))
+            resume = seedResumeFile;
+        if (resume != seedResumeFile && prefs.contains("seedResumeFor")
+                && !prefs.edit().remove("seedResumeFor").commit())
+            throw new IllegalStateException("Could not reset sharing state");
+        if (!uploadOnly && resume == null && (recheck || resumeFile.isFile())) {
             if (resumeFile.isFile() && !resumeFile.delete()) log("Ignoring stale resume data");
             prefs.edit().remove("resumeFor").putBoolean("recheckDisk", false).apply();
             log("Checking the files already on this phone");
         }
         Priority[] prio = priorities(ids);
         List<TcpEndpoint> peers = BuildConfig.DEBUG && !webOnly && !uploadOnly ? testPeers : new ArrayList<>();
-        session.download(ti, saveDir, useResume ? resumeFile : null, prio, peers,
+        session.download(ti, saveDir, resume, prio, peers,
                 uploadOnly ? TorrentFlags.UPLOAD_MODE : new torrent_flags_t());
         handle = session.find(ti.infoHashes().getBest());
         if (handle == null) return false;
@@ -601,7 +645,7 @@ public final class LibraryEngine {
                     // A shorter, upload-only selection must not overwrite download progress or
                     // save upload-mode flags into the next foreground download's resume file.
                     if (!uploadOnly) rememberProgress();
-                    if (uploadOnly || !saveResume()) written.countDown();
+                    if (!saveResume()) written.countDown();
                 } catch (RuntimeException e) {
                     written.countDown();
                     Log.w("EstudelyArk", "Could not save download state", e);
@@ -651,12 +695,12 @@ public final class LibraryEngine {
         return out;
     }
 
-    static long[] sumWantedProgress(ModuleCatalog catalog, Set<String> activeIds, List<String> relPaths, long[] fileSizes, long[] fileProgress) {
+    static long[] sumWantedProgress(ModuleCatalog catalog, Set<String> pending, List<String> relPaths, long[] fileSizes, long[] fileProgress) {
         long[] out = new long[2];
         int n = Math.min(relPaths.size(), Math.min(fileSizes.length, fileProgress.length));
         for (int i = 0; i < n; i++) {
             String r = relPaths.get(i);
-            if (!wanted(catalog, r, activeIds)) continue;
+            if (r == null || ModuleCatalog.folderOf(r) == null || !wanted(catalog, r, pending)) continue;
             out[0] += Math.max(0, Math.min(fileSizes[i], fileProgress[i]));
             out[1] += Math.max(0, fileSizes[i]);
         }
@@ -708,18 +752,32 @@ public final class LibraryEngine {
 
     /** Drops the "verified" mark of selected modules that libtorrent finds incomplete on disk (files deleted or damaged). */
     public synchronized void unverifyIncomplete() {
-        Set<String> v = verified();
-        List<ModuleCatalog.Module> modules = catalog.selection(v);
-        long[] done = moduleDone(modules, v);
+        if (handle == null || !storageAvailable()) return;
+        List<ModuleCatalog.Module> modules = catalog.selection(verified());
+        long[] progress = handle.fileProgress(TorrentHandle.PIECE_GRANULARITY);
+        if (progress.length != torrentFileSizes.length) return;
+        long[] done = sumModuleProgress(modules, torrentRelPaths, torrentFileSizes, progress);
         for (int k = 0; k < done.length; k++) {
             ModuleCatalog.Module m = modules.get(k);
-            if (done[k] < m.bytes) { markVerified(m.id, false); log(m.id + " is incomplete on disk; it will be downloaded and checked again"); }
+            if (done[k] >= m.bytes) continue;
+            // These books were previously signed and checked as part of m. Only retain those
+            // for which libtorrent still has every piece. Maps have no independent book entries.
+            Set<String> keep = new HashSet<>();
+            if (!m.isBook()) for (int i = 0; i < progress.length; i++) {
+                String path = rel(i);
+                if (path != null && m.contains(path) && ModuleCatalog.isBookPath(path)
+                        && progress[i] == torrentFileSizes[i]) keep.add(path);
+            }
+            recordCheck(m, false, keep);
+            log(m.id + " is incomplete on disk; it will be downloaded and checked again");
         }
     }
 
     /** One view of the choices and native status, shared across all subjects in a refresh. */
     final class Subjects {
         final Set<String> selected = selected(), verified = verified(), paused = pausedModules();
+        final long generation = inventoryGeneration;
+        final File pack = packDir();
         final List<ModuleCatalog.Module> modules = catalog.selection(selected);
         final String checking = checkingModule;
         final boolean checkingTorrent, downloading;
@@ -730,6 +788,20 @@ public final class LibraryEngine {
             checkingTorrent = phase == TorrentStatus.State.CHECKING_FILES
                     || phase == TorrentStatus.State.CHECKING_RESUME_DATA;
             downloading = (isRunning() || webActive) && DownloadService.isRunning();
+        }
+
+        /** Include old failed checks so an already affected library can recover without redownloading. */
+        Set<String> recheckable() {
+            Set<String> ids = new HashSet<>(verified);
+            for (ModuleCatalog.Module m : modules) {
+                if (!verified.contains(m.id) && prefs.getBoolean("failed:" + m.id, false)) ids.add(m.id);
+            }
+            // A failed subject can have many good books. Its check already covers each of them.
+            ids.removeIf(id -> {
+                ModuleCatalog.Module m = catalog.find(id);
+                return m != null && m.isBook() && ids.contains(m.folder);
+            });
+            return ids;
         }
 
         State state(ModuleCatalog.Module m) {
@@ -751,22 +823,21 @@ public final class LibraryEngine {
 
     public State state(ModuleCatalog.Module m) { return subjects().state(m); }
 
-    /**
-     * True when every file of the current selection is complete on disk. Uses per-file progress, not
-     * TorrentStatus.totalWanted: right after start the status can still reflect the selection stored in the
-     * resume data (seen on a Pixel: old selection complete, so four new modules were "done" before downloading).
-     */
-    /** {bytes done, bytes wanted} for the current selection, from per-file progress. */
+    /** Progress for pending work, excluding saved books and the shared metadata, like Downloads. */
     public synchronized long[] wantedProgress() {
         long[] prog = currentFileProgress();
         if (prog == null) return new long[2];
-        return sumWantedProgress(catalog, active(), torrentRelPaths, torrentFileSizes, prog);
+        return sumWantedProgress(catalog, waiting(), torrentRelPaths, torrentFileSizes, prog);
     }
 
+    /** Use checked pieces, not totalWanted, which can still reflect an old resume selection. */
     public synchronized boolean allWantedDone() {
-        if (handle == null) return false;
-        Set<String> ids = active();
-        long[] prog = handle.fileProgress();
+        return handle != null && allWantedDone(handle.fileProgress(TorrentHandle.PIECE_GRANULARITY));
+    }
+
+    private boolean allWantedDone(long[] prog) {
+        Set<String> ids = uploadOnly ? sessionIds : active();
+        if (prog.length != torrentFileSizes.length) return false;
         boolean any = false;
         for (int i = 0; i < prog.length; i++) {
             if (!wanted(rel(i), ids)) continue;
@@ -778,6 +849,7 @@ public final class LibraryEngine {
 
     private boolean saveResume() {
         if (handle == null || !handle.isValid()) return false;
+        if (uploadOnly && !allWantedDone()) return false;
         resumeSelection = selectionKey(sessionIds);
         handle.saveResumeData();
         return true;
@@ -799,9 +871,9 @@ public final class LibraryEngine {
             synchronized (this) {
                 // stop() may have timed out while the write was in progress.
                 if (session != owner || resumeWritten != written) return;
-                if (!tmp.renameTo(resumeFile)) throw new IOException("rename failed");
+                if (!tmp.renameTo(uploadOnly ? seedResumeFile : resumeFile)) throw new IOException("rename failed");
                 tmp = null;
-                prefs.edit().putString("resumeFor", resumeSelection).apply();
+                prefs.edit().putString(uploadOnly ? "seedResumeFor" : "resumeFor", resumeSelection).apply();
             }
         } catch (Exception e) { log("Could not save resume data: " + e); }
         finally {
@@ -815,8 +887,8 @@ public final class LibraryEngine {
     /**
      * libtorrent4j's HTTPS web-seed connections fail on Android ("asio.ssl init fail", its bundled OpenSSL), so
      * when no peer delivers, fetch each wanted file that libtorrent doesn't already have from the web seed with
-     * Android's HTTPS. Downloads go to "<file>.part" and resume with Range requests; complete files replace
-     * the originals. Files are never swapped under a live torrent: libtorrent4j 2.1 crashed (heap corruption in
+     * Android's HTTPS. Downloads resume in "<file>.part"; only a signed-hash match replaces the original
+     * atomically. Files are never swapped under a live torrent: libtorrent4j 2.1 crashed (heap corruption in
      * its hashing thread) re-checking files replaced while the torrent was paused. So the session stops first and
      * the resume data is deleted; the restart then checks everything on disk from scratch, which also picks up
      * files fetched before a crash or kill instead of downloading them again.
@@ -838,35 +910,43 @@ public final class LibraryEngine {
 
     public int fetchFromWebSeed(WebProgressListener listener) throws Exception {
         if (webSeeds.isEmpty()) return 0;
-        TorrentHandle h;
-        synchronized (this) { h = handle; }
-        if (h == null) return 0;
+        long[] pieces, baseProg;
+        synchronized (this) {
+            if (handle == null || stopping || uploadOnly) return 0;
+            // Use checked pieces to decide what is missing, but keep partial-block progress for the UI.
+            pieces = handle.fileProgress(TorrentHandle.PIECE_GRANULARITY);
+            if (pieces.length != torrentFileSizes.length) return 0;
+            baseProg = handle.fileProgress();
+        }
         String base = webSeeds.get(0);
         if (!base.endsWith("/")) base += "/";
         Set<String> ids = active();
-        long[] prog = h.fileProgress();
         List<Integer> todo = new ArrayList<>();
         for (int i = 0; i < torrentFileSizes.length; i++)
-            if (wanted(rel(i), ids) && prog[i] < torrentFileSizes[i]) todo.add(i);
+            if (wanted(rel(i), ids) && pieces[i] < torrentFileSizes[i]) todo.add(i);
         if (todo.isEmpty()) return 0;
+        if (cancel) throw new InterruptedException("cancelled");
+        PackImport.Manifest target = EditionPlan.CURRENT.target(appContext.getAssets()::open, torrentIndex());
         // Probe first, so an unreachable web seed (offline, or the item withdrawn: archive.org answered 403
         // on 17 Nov) doesn't cost a session restart and a full re-check.
         HttpURLConnection probe = (HttpURLConnection) new URL(seedUrl(base, packName + "/" + rel(todo.get(0)))).openConnection();
         probe.setConnectTimeout(20000);
         probe.setReadTimeout(20000);
+        probe.setUseCaches(false);
+        probe.setRequestProperty("Accept-Encoding", "identity");
         probe.setRequestProperty("Range", "bytes=0-0");
-        int pc;
         webConnection = probe;
         try {
             if (cancel) throw new InterruptedException("cancelled");
-            pc = probe.getResponseCode();
+            WebSeedFetch.responseOffset(probe, 0, torrentFileSizes[todo.get(0)], true);
+        } catch (IOException e) {
+            if (cancel) throw new InterruptedException("cancelled");
+            throw e;
         } finally {
             probe.disconnect();
             if (webConnection == probe) webConnection = null;
         }
-        if (pc != 200 && pc != 206) throw new IOException("web seed answered HTTP " + pc);
         if (cancel) throw new InterruptedException("cancelled");
-        long[] baseProg = prog.clone();
         AtomicLongArray live = new AtomicLongArray(torrentFileSizes.length);
         for (int k = 0; k < torrentFileSizes.length; k++) {
             long val = Math.max(0, Math.min(torrentFileSizes[k], k < baseProg.length ? baseProg[k] : 0));
@@ -879,89 +959,68 @@ public final class LibraryEngine {
             }
         }
         stop();
-        prefs.edit().remove("resumeFor").putBoolean("recheckDisk", true).apply();
-        if (resumeFile.exists() && !resumeFile.delete()) log("Could not delete resume data");
         int fetched = 0;
         webRate = 0;
         synchronized (this) {
+            if (isRunning() || webActive) throw new IOException("Torrent still stopping");
+            inventoryGeneration++;
             webLiveProgress = live;
             webActive = true;
         }
         try {
+            if (cancel) throw new InterruptedException("cancelled");
+            if (!invalidateResume().commit())
+                throw new IOException("Could not reset saved download state before web seed fetch");
+            if (resumeFile.exists() && !resumeFile.delete()) log("Could not delete resume data");
+            WebSeedFetch batch = new WebSeedFetch(packDir(), () -> cancel, c -> webConnection = c, this::log, Thread::sleep);
             reportWebProgress(listener);
             for (int i : todo) {
                 if (cancel) throw new InterruptedException("cancelled");
                 // Subjects paused after the fetch began are skipped; a partial ".part" file stays for later.
                 if (!wanted(rel(i), active())) continue;
-                String path = packName + "/" + rel(i);
-                webFile = new File(rel(i)).getName();
+                String path = rel(i);
+                webFile = new File(path).getName();
                 long size = torrentFileSizes[i];
                 long baseFileBytes = i < baseProg.length ? baseProg[i] : 0;
-                File out = new File(saveDir, path), part = new File(saveDir, path + ".part");
-                out.getParentFile().mkdirs();
-                String url = seedUrl(base, path);
-                for (int attempt = 1; ; attempt++) {
-                    if (cancel) throw new InterruptedException("cancelled");
-                    long have = part.isFile() ? part.length() : 0;
-                    if (have > size) { part.delete(); have = 0; }
-                    live.set(i, mergeFileProgress(baseFileBytes, have, size));
-                    if (have == size) break;
-                    HttpURLConnection c = null;
-                    try {
-                        c = (HttpURLConnection) new URL(url).openConnection();
-                        webConnection = c;
-                        if (cancel) throw new InterruptedException("cancelled");
-                        c.setInstanceFollowRedirects(true);
-                        c.setConnectTimeout(30000);
-                        c.setReadTimeout(60000);
-                        if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
-                        int code = c.getResponseCode();
-                        if (code == 200 && have > 0) {
-                            have = 0; // server ignored Range: start over
-                            live.set(i, mergeFileProgress(baseFileBytes, 0, size));
-                        } else if (code != 200 && code != 206) {
-                            throw new IOException("HTTP " + code);
+                URL url = new URL(seedUrl(base, packName + "/" + path));
+                PackImport.Entry entry = WebSeedFetch.expected(target, path, size);
+                try {
+                    batch.fetch(entry, () -> (HttpURLConnection) url.openConnection(), new WebSeedFetch.Progress() {
+                        private long windowStart, windowBytes;
+
+                        @Override public void checkActive() throws IOException {
+                            if (!wanted(path, active())) throw new SkipFile();
+                            if (isRunning()) throw new IOException("Torrent is running");
                         }
-                        try (InputStream in = c.getInputStream(); RandomAccessFile o = new RandomAccessFile(part, "rw")) {
-                            o.setLength(have);
-                            o.seek(have);
-                            byte[] buf = new byte[1 << 16];
-                            long fileHave = have;
-                            long windowStart = System.currentTimeMillis(), windowBytes = 0;
-                            for (int r; (r = in.read(buf)) > 0; ) {
-                                if (cancel) throw new InterruptedException("cancelled");
-                                o.write(buf, 0, r);
-                                fileHave += r;
-                                webBytes += r;
-                                windowBytes += r;
-                                live.set(i, mergeFileProgress(baseFileBytes, fileHave, size));
-                                long now = System.currentTimeMillis();
-                                if (now - windowStart >= 1000) {
-                                    webRate = windowBytes * 1000 / (now - windowStart);
-                                    windowStart = now;
-                                    windowBytes = 0;
-                                    reportWebProgress(listener);
-                                    if (!wanted(rel(i), active())) throw new SkipFile();
-                                }
+
+                        @Override public void update(long position, int received) throws IOException {
+                            live.set(i, mergeFileProgress(baseFileBytes, position, size));
+                            webBytes += received;
+                            windowBytes += received;
+                            long now = System.currentTimeMillis();
+                            if (received == 0 || position == size) {
+                                webRate = 0;
+                                windowStart = now;
+                                windowBytes = 0;
+                            } else if (now - windowStart >= 1000) {
+                                webRate = windowBytes * 1000 / (now - windowStart);
+                                windowStart = now;
+                                windowBytes = 0;
+                                reportWebProgress(listener);
+                                checkActive();
                             }
                         }
-                    } catch (SkipFile e) {
-                        break;
-                    } catch (IOException e) {
-                        if (cancel) throw new InterruptedException("cancelled");
-                        if (attempt >= 5) throw new IOException(rel(i) + ": " + e.getMessage(), e);
-                        log("Connection dropped (" + e.getMessage() + "); resuming " + new File(rel(i)).getName());
-                        Thread.sleep(3000L * attempt);
-                    } finally {
-                        if (c != null) c.disconnect();
-                        if (webConnection == c) webConnection = null;
-                    }
+                    });
+                } catch (SkipFile paused) {
+                    log("Paused " + webFile);
+                    continue;
                 }
-                if (cancel) throw new InterruptedException("cancelled");
-                if (!part.isFile() || part.length() != size) { log("Paused " + new File(rel(i)).getName()); continue; }
-                if (out.exists() && !out.delete()) throw new IOException("cannot replace " + out);
-                if (!part.renameTo(out)) throw new IOException("cannot move " + part);
                 live.set(i, size);
+                // The web worker has already re-read and authenticated this file before its
+                // atomic rename. A long or stalled next request shouldn't hide a finished book.
+                ModuleCatalog.Module book = catalog.find(path);
+                if (book != null && book.isBook() && storageAvailable() && waiting().contains(path))
+                    recordCheck(book, true, java.util.Collections.emptySet());
                 rememberProgress();
                 reportWebProgress(listener);
                 log(String.format(java.util.Locale.ROOT, "Web seed: fetched %s (%.1f MB)", rel(i), size / 1e6));
@@ -1022,117 +1081,127 @@ public final class LibraryEngine {
 
     /** Workers clear their running flags after library I/O. */
     synchronized LibraryRecheck.Job beginRecheck() {
-        return recheck.tryStart(DownloadService.isRunning() || ImportService.isRunning()
+        return recheck.tryStart(cleanupDeferred || !storageAvailable() || LibraryMoveService.isRunning()
+                || DownloadService.isRunning() || ImportService.isRunning()
                 || SeedJob.isActive() || PackServerService.isRunning() || isRunning());
     }
 
-    /** Checks the saved subjects against the signed file list. Returns {good, failed}, or null if cancelled. */
+    /** Returns {good, failed}, or null if cancelled or unable to read the storage/metadata. */
     int[] recheckLibrary(LibraryRecheck.Job job) {
-        Set<String> saved = verified();
-        int[] result = verifyBatch(saved, true, () -> job.isCancelled() || Thread.currentThread().isInterrupted(), m -> {});
-        if (result != null && result[0] > 0 && result[0] == saved.size() && result[1] == 0 && !job.isCancelled())
-            prefs.edit().putLong("lastFullCheck", System.currentTimeMillis()).apply();
-        return result;
-    }
-
-    void verifyDownloads(BooleanSupplier stopping, Consumer<ModuleCatalog.Module> checking) {
-        verifyBatch(waiting(), false, () -> cancel || stopping.getAsBoolean(), checking);
-    }
-
-    /** Verify the signature once per batch, even when a reader picks hundreds of chapter PDFs. */
-    private int[] verifyBatch(Set<String> ids, boolean rechecking, BooleanSupplier cancelled,
-                              Consumer<ModuleCatalog.Module> checking) {
-        if (cancelled.getAsBoolean()) return null;
-        if (ids.isEmpty()) return new int[2];
-        List<ModuleCatalog.Module> batch = catalog.selection(ids);
-        PackImport.Manifest manifest;
+        Set<String> saved = subjects().recheckable();
         try {
-            manifest = checkedManifest();
+            int[] result = verifyBatch(saved, null, () -> job.isCancelled() || Thread.currentThread().isInterrupted(), m -> {});
+            if (result[0] > 0 && result[0] == saved.size() && result[1] == 0 && !job.isCancelled())
+                prefs.edit().putLong("lastFullCheck", System.currentTimeMillis()).apply();
+            return result;
         } catch (Exception e) {
-            int failed = 0;
-            for (ModuleCatalog.Module m : batch) {
-                if (cancelled.getAsBoolean()) return null;
-                if (!rechecking && !waiting().contains(m.id)) continue;
-                if (verificationFailed(m, e, cancelled, rechecking)) failed++;
-            }
-            return new int[]{0, failed};
+            if (!job.isCancelled()) log("Library check interrupted: " + e.getMessage());
+            return null;
         }
-        int good = 0, failed = 0;
-        for (ModuleCatalog.Module m : batch) {
-            if (cancelled.getAsBoolean()) return null;
-            if (!rechecking) {
-                if (!allWantedDone()) break; // the user may have added another download
-                if (!waiting().contains(m.id)) continue;
-            }
-            checking.accept(m);
-            if (verify(m, cancelled, manifest, rechecking)) good++; else failed++;
-        }
-        return cancelled.getAsBoolean() ? null : new int[]{good, failed};
     }
 
-    private PackImport.Manifest checkedManifest() throws Exception {
-        File dir = packDir();
-        PackImport.Manifest manifest = PackImport.readAndVerify(
-                path -> new FileInputStream(new File(dir, path)), SshSig.releaseKey());
-        PackImport.checkCompatible(manifest, fileIndex);
-        return manifest;
-    }
-
-    private boolean verificationFailed(ModuleCatalog.Module m, Exception error,
-                                       BooleanSupplier cancelled, boolean rechecking) {
+    /** Only hash completed selections. A failed hash is retried after new pieces or a new session. */
+    boolean verifyDownloads(Set<String> attempted, BooleanSupplier stopping, Consumer<ModuleCatalog.Module> checking)
+            throws Exception {
+        Set<String> complete = new LinkedHashSet<>();
         synchronized (this) {
-            if (cancelled.getAsBoolean() || (rechecking && !verified().contains(m.id))) return false;
-            markVerified(m.id, false);
-            prefs.edit().putBoolean("failed:" + m.id, true).putBoolean("recheckDisk", true).apply();
+            if (handle == null) return false;
+            List<ModuleCatalog.Module> pending = catalog.selection(waiting());
+            long[] pieces = handle.fileProgress(TorrentHandle.PIECE_GRANULARITY);
+            if (pieces.length != torrentFileSizes.length) return false;
+            long[] done = sumModuleProgress(pending, torrentRelPaths, torrentFileSizes, pieces);
+            for (int i = 0; i < done.length; i++) {
+                ModuleCatalog.Module m = pending.get(i);
+                if (done[i] == m.bytes) complete.add(m.id);
+            }
         }
-        log(m.id + " could not be checked: " + error.getMessage());
-        return true;
+        attempted.retainAll(complete);
+        complete.removeAll(attempted);
+        verifyBatch(complete, attempted, () -> cancel || stopping.getAsBoolean(), checking);
+        // The selection can grow, or more files can finish, while we are hashing a large book.
+        synchronized (this) {
+            return attempted.containsAll(waiting()) && allWantedDone();
+        }
     }
 
-    private boolean verify(ModuleCatalog.Module m, BooleanSupplier cancelled, PackImport.Manifest manifest, boolean rechecking) {
-        checkingModule = m.id;
+    /** Local metadata can be absent, corrupt or still downloading. Use the pinned signed copy in
+     * the app, then hash the actual content on the current volume. I/O failures are not bad hashes. */
+    private int[] verifyBatch(Set<String> ids, Set<String> attempted, BooleanSupplier cancelled,
+                              Consumer<ModuleCatalog.Module> checking) throws Exception {
+        if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
+        if (ids.isEmpty()) return new int[2];
+        boolean rechecking = attempted == null;
+        File dir = packDir();
+        if (!storageAvailable() || !dir.isDirectory() || java.nio.file.Files.isSymbolicLink(dir.toPath()))
+            throw new IOException("Library unavailable");
+        PackImport.Manifest manifest = EditionPlan.CURRENT.target(appContext.getAssets()::open, fileIndex);
+        byte[] buffer = new byte[1 << 20];
+        int good = 0, failed = 0;
         try {
-            if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
-            File dir = packDir();
-            int ok = 0, bad = 0;
-            for (PackImport.Entry entry : manifest.filesFor(m)) {
+            for (ModuleCatalog.Module m : catalog.selection(ids)) {
                 if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
-                File f = SubjectFiles.readable(dir, entry.path, entry.bytes);
-                if (f == null || !sha256(f, cancelled).equals(entry.sha256)) {
-                    bad++;
-                    if (!m.isBook() && verified().contains(entry.path)) markVerified(entry.path, false);
-                    log("Verify: bad or missing " + entry.path);
+                if (!rechecking && !waiting().contains(m.id)) continue;
+                checkingModule = m.id;
+                checking.accept(m);
+                Set<String> books = new HashSet<>();
+                List<PackImport.Entry> entries = manifest.filesFor(m);
+                if (entries.isEmpty() || entries.size() != m.files) throw new IOException("Incomplete file list");
+                int bad = 0;
+                for (PackImport.Entry entry : entries) {
+                    if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
+                    File f = SubjectFiles.forCheck(dir, entry.path, entry.bytes);
+                    if (f == null || !sha256(f, cancelled, buffer).equals(entry.sha256)) {
+                        bad++;
+                        log("Verify: bad or missing " + entry.path);
+                    } else {
+                        if (ModuleCatalog.isBookPath(entry.path)) books.add(entry.path);
+                        SubjectFiles.removeVerifiedStage(dir, entry.path);
+                    }
                 }
-                else ok++;
+                synchronized (this) {
+                    if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
+                    if (!dir.equals(packDir()) || !storageAvailable() || !dir.isDirectory())
+                        throw new IOException("Library unavailable");
+                    if (!rechecking && !waiting().contains(m.id)) continue;
+                    recordCheck(m, bad == 0, books);
+                    if (!rechecking) attempted.add(m.id);
+                }
+                if (bad == 0) good++;
+                else failed++;
+                log(m.id + ": signed check of " + entries.size() + " file(s): "
+                        + (bad == 0 ? "all good" : bad + " damaged or missing. Download again to repair"));
             }
-            boolean good = bad == 0 && ok > 0;
-            // Damaged files: libtorrent's saved state may still call them complete, so the next start must check
-            // the files on disk from scratch (that is how the damaged pieces get downloaded again).
-            synchronized (this) {
-                if (cancelled.getAsBoolean()) throw new InterruptedException("cancelled");
-                if (rechecking && !verified().contains(m.id)) return good;
-                if (!good) prefs.edit().putBoolean("recheckDisk", true).apply();
-                markVerified(m.id, good);
-                prefs.edit().putBoolean("failed:" + m.id, !good).apply();
-            }
-            log(m.id + ": signature GOOD, " + ok + " file(s) checked" + (bad == 0 ? ", all good" : ", " + bad + " damaged or missing. Download again to repair"));
-            return good;
-        } catch (InterruptedException e) {
-            if (!rechecking) log("Checking paused; it will continue when you resume");
-            return false;
-        } catch (Exception e) {
-            verificationFailed(m, e, cancelled, rechecking);
-            return false;
+            if (rechecking && !cancelled.getAsBoolean()) repairMetadata(dir, manifest);
+            return new int[]{good, failed};
         } finally {
             checkingModule = null;
         }
     }
 
-    static String sha256(File f) throws Exception { return sha256(f, () -> false); }
+    /** Rechecks are exclusive. Restore missing local sharing metadata only from the pinned APK
+     * and invalidate any stale resume data before writing. Low space must not hide checked books. */
+    private void repairMetadata(File dir, PackImport.Manifest manifest) {
+        try {
+            for (String path : ModuleCatalog.ALWAYS) {
+                File local = SubjectFiles.readable(dir, path, fileIndex.get(path));
+                byte[] signed = path.equals("MANIFEST.tsv") ? manifest.bytes
+                        : manifest.signature.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                if (local != null && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(local.toPath()), signed))
+                    continue;
+                if (!storageAvailable() || !dir.equals(packDir()) || !dir.isDirectory() || isRunning()) return;
+                prepareImport();
+                PackImport.writeManifestFiles(manifest, dir);
+                break;
+            }
+        } catch (IOException unavailable) {
+            log("Could not restore the local file list: " + unavailable.getMessage());
+        }
+    }
 
-    private static String sha256(File f, java.util.function.BooleanSupplier cancelled) throws Exception {
+    static String sha256(File f) throws Exception { return sha256(f, () -> false, new byte[1 << 20]); }
+
+    private static String sha256(File f, BooleanSupplier cancelled, byte[] buf) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
-        byte[] buf = new byte[1 << 20];
         try (InputStream in = new FileInputStream(f)) {
             while (!cancelled.getAsBoolean()) {
                 int n = in.read(buf);
@@ -1173,8 +1242,50 @@ public final class LibraryEngine {
         return SubjectFiles.leftovers(packDir(), catalog, torrentRelPaths, selected());
     }
 
-    /** Removes exactly one subject. The caller must run this off the UI thread. */
-    public synchronized void removeModule(ModuleCatalog.Module module) throws IOException {
+    long stageBytes() {
+        try { return SubjectFiles.stages(packDir(), catalog, torrentRelPaths, false); }
+        catch (IOException unavailable) { return 0; }
+    }
+
+    synchronized boolean discardStages(LibrarySnapshot shown, long shownBytes) throws IOException {
+        if (!unchangedAndIdle(shown) || shownBytes != stageBytes()) return false;
+        SubjectFiles.stages(shown.pack, catalog, torrentRelPaths, true);
+        return true;
+    }
+
+    synchronized boolean discardPhonePartials(LibrarySnapshot shown, long shownBytes) throws IOException {
+        if (!unchangedAndIdle(shown) || shownBytes != PackImport.partialBytes(shown.pack)) return false;
+        PackImport.clearPartials(shown.pack);
+        return true;
+    }
+
+    private boolean unchangedAndIdle(LibrarySnapshot shown) {
+        return shown.generation == inventoryGeneration && shown.pack.equals(packDir())
+                && shown.selected.equals(selected()) && shown.verified.equals(verified()) && importAllowed();
+    }
+
+    /**
+     * A completed subject replaces the saved book IDs that a pending upgrade must protect.
+     * Compare the state used for the labels before changing anything, including in bulk. A null
+     * result means the user must review a new selection. The worker holds the lock through deletion.
+     */
+    synchronized List<String> removeModules(LibrarySnapshot shown, List<ModuleCatalog.Module> chosen) {
+        if (!unchangedAndIdle(shown)) return null;
+        List<String> removed = new ArrayList<>();
+        for (ModuleCatalog.Module module : chosen) {
+            if (Thread.currentThread().isInterrupted()) break;
+            try {
+                removeModule(module);
+                removed.add(module.id);
+            } catch (IOException | IllegalStateException e) {
+                Log.w("EstudelyArk", "Removal stopped at " + module.id, e);
+                break;
+            }
+        }
+        return removed;
+    }
+
+    private void removeModule(ModuleCatalog.Module module) throws IOException {
         if (!storageAvailable()) throw new IOException(storageName() + " is unavailable");
         ModuleCatalog.Module m = catalog.find(module.id);
         if (m == null) throw new IllegalArgumentException("Unknown subject");
@@ -1185,8 +1296,7 @@ public final class LibraryEngine {
         Set<String> ids = selected();
         ids.remove(m.id);
         setSelected(ids);
-        if (!prefs.edit().remove("progress:" + m.id).remove("failed:" + m.id)
-                .remove("resumeFor").putBoolean("recheckDisk", true).commit())
+        if (!invalidateResume().remove("progress:" + m.id).remove("failed:" + m.id).commit())
             throw new IOException("Could not reset saved download state before removal");
         SubjectFiles.remove(packDir(), torrentRelPaths, m, ids);
         log("Removed " + m.id + " from this phone");

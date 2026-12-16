@@ -69,6 +69,8 @@ final class LibraryTransfers {
         // A rotation or process restore mid-import: pick up where the picker flow was.
         if (restoredTree != null && orphanTree != null && restoredTree.equals(orphanTree)) {
             importTree = restoredTree;
+            reusingTree = state.getBoolean(STATE_REUSING);
+            if (reusingTree) return; // EditionActivity is using the grant; wait for its result.
             List<String> checked = state.getStringArrayList(STATE_CHECKED);
             if (checked != null) checkedImports.addAll(checked);
             if (restoredRoot != null) inspectPack(restoredRoot);
@@ -79,6 +81,7 @@ final class LibraryTransfers {
     void save(Bundle state) {
         if (importTree != null) {
             state.putParcelable(STATE_IMPORT_TREE, importTree);
+            state.putBoolean(STATE_REUSING, reusingTree);
             state.putStringArrayList(STATE_CHECKED, new ArrayList<>(checkedImports));
             if (importRoot != null) state.putParcelable(STATE_IMPORT_ROOT, importRoot);
         }
@@ -87,13 +90,16 @@ final class LibraryTransfers {
     // ---- import from a drive ----
 
     static final int REQUEST_IMPORT_TREE = 41;
+    private static final int REQUEST_REUSE = 48;
     private static final String STATE_IMPORT_TREE = "importTree", STATE_IMPORT_ROOT = "importRoot";
+    private static final String STATE_REUSING = "reusingTree";
     private static final String STATE_CHECKED = "checkedImports";
     private final Set<String> checkedImports = new HashSet<>();
     /** The picked drive folder; its grant is released if the import never starts. */
     private Uri importTree;
     /** The verified pack folder inside {@link #importTree} (may equal it or be a direct child). */
     private Uri importRoot;
+    private boolean reusingTree;
     private static final int REQUEST_SCAN = 47;
     private NearbySession nearby;
 
@@ -115,6 +121,7 @@ final class LibraryTransfers {
         if (engine.isRechecking()) return activity.getString(R.string.check_wait);
         if (ImportService.isRunning()) return activity.getString(R.string.already_importing);
         if (engine.importAllowed()) return null;
+        if (engine.moveCleanupDeferred()) return engine.recoveryMessage();
         if (engine.isMoving() || LibraryMoveService.isRunning()) return activity.getString(R.string.move_wait);
         if (!engine.storageAvailable()) return activity.getString(R.string.storage_needed, engine.storageName());
         return activity.getString(R.string.pause_first);
@@ -133,6 +140,10 @@ final class LibraryTransfers {
     }
 
     void onActivityResult(int request, int result, Intent data) {
+        if (request == REQUEST_REUSE) {
+            if (reusingTree) releaseImportTree();
+            return;
+        }
         if (request == REQUEST_SCAN) {
             if (result != Activity.RESULT_OK || data == null) return;
             ShareQr qr = ShareQr.parse(data.getStringExtra("qr"));
@@ -253,12 +264,24 @@ final class LibraryTransfers {
             usable.add(plan);
         }
         if (usable.isEmpty()) {
-            // Saved subjects stay in the list (disabled), so an empty list means no subject is whole on the source.
-            String where = activity.getString(R.string.this_drive);
-            releaseImportTree();
-            activity.showAlert(new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.nothing_import))
-                    .setMessage(activity.getString(plans.isEmpty() ? R.string.source_empty : R.string.source_incomplete, where))
-                    .setPositiveButton(activity.getString(R.string.ok), null).create());
+            // A valid partial pack may still have complete books. Reuse only local tree grants.
+            boolean local = SafPackSource.isLocal(importRoot);
+            activity.showAlert(new AlertDialog.Builder(activity).setTitle(R.string.drive_no_whole_subjects)
+                    .setMessage(local ? R.string.drive_find_books : R.string.drive_find_local_books)
+                    .setPositiveButton(R.string.edition_title, (d, w) -> {
+                        Intent reuse = new Intent(activity, EditionActivity.class);
+                        if (local) {
+                            // Compare the actual pack (possibly a child), but keep the original grant
+                            // until the edition screen returns, including across activity recreation.
+                            reusingTree = true;
+                            activity.startActivityForResult(reuse.setData(importRoot), REQUEST_REUSE);
+                        } else {
+                            releaseImportTree();
+                            activity.startActivity(reuse);
+                        }
+                    })
+                    .setNegativeButton(R.string.cancel, (d, w) -> releaseImportTree())
+                    .setOnCancelListener(d -> releaseImportTree()).create());
             return;
         }
         TextView all = style.button(activity.getString(R.string.select_new), false, v -> {
@@ -329,9 +352,10 @@ final class LibraryTransfers {
     }
 
     private boolean startImport(List<String> ids, long need, long free) {
-        if (need + LibraryMover.MARGIN_BYTES > free) {
+        long required = need + LibraryMover.MARGIN_BYTES;
+        if (required > free) {
             activity.showAlert(new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.space_error))
-                    .setMessage(activity.getString(R.string.import_space, gb(need), gb(free)))
+                    .setMessage(activity.getString(R.string.import_space, gb(required), gb(free)))
                     .setPositiveButton(activity.getString(R.string.ok), null).create());
             return false;
         }
@@ -349,6 +373,7 @@ final class LibraryTransfers {
 
     void releaseImportTree() {
         checkedImports.clear();
+        reusingTree = false;
         importRoot = null;
         if (importTree == null) return;
         ImportService.releaseOrphan(activity, importTree);
@@ -384,7 +409,7 @@ final class LibraryTransfers {
         if (activity.storageBusy()) { activity.toast(activity.getString(R.string.operation_wait)); return; }
         if (ImportService.isRunning()) { activity.toast(activity.getString(R.string.import_wait)); return; }
         if (!engine.importAllowed()) {
-            activity.toast(snapshot.moving ? activity.getString(R.string.move_wait)
+            activity.toast(engine.moveCleanupDeferred() ? engine.recoveryMessage() : snapshot.moving ? activity.getString(R.string.move_wait)
                     : !snapshot.storageAvailable ? activity.getString(R.string.storage_needed, snapshot.storageName)
                     : activity.getString(R.string.pause_first));
             return;
@@ -757,6 +782,10 @@ final class LibraryTransfers {
             if (s.lowStorage) message += "\n\n" + activity.getString(R.string.space_error);
             if (s.failed > 0 || s.cancelled) message += "\n\n" + activity.getString(R.string.nearby_retry);
             dialog.setNeutralButton(R.string.nearby_reverse, (d, w) -> reverse());
+        } else if (s.lowStorage) {
+            message += "\n\n" + activity.getString(R.string.drive_repair_space, gb(LibraryMover.MARGIN_BYTES));
+        } else if (s.repeatedMismatch) {
+            message += "\n\n" + activity.getString(R.string.drive_mismatches);
         }
         activity.showAlert(dialog.setMessage(message).create());
         activity.requestSnapshot();

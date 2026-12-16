@@ -1,8 +1,24 @@
 # Android checks
 
-From `android/`, use JDK 21 and Android SDK 36. `./gradlew testDebugUnitTest lintDebug
+From `android/`, use JDK 21, Android SDK 36, Build Tools 36.0.0 and the side-by-side
+Android NDK `28.2.13676358` (r28c). `./gradlew testDebugUnitTest lintDebug
 assembleDebug assembleDebugAndroidTest` runs the JVM tests and lint and builds both debug APKs.
 CI compiles the instrumentation APK; the device checks below run separately.
+
+## Release packages
+
+Use `./gradlew clean assembleRelease bundleRelease` without a signing configuration for an
+unsigned comparison. The APK and bundle checks read the actual packaged `.so` files. They
+require the same stripped libraries as [the reviewed checksums](gradle/release-native.sha256)
+for ARMv7, ARM64 and x86_64, including the universal APK. The APK budget for everything
+else, including ZIP overhead, is 9,000,000 bytes. A missing strip tool must fail the checks.
+
+When intentionally changing the NDK or a native dependency, inspect the ELF dependencies,
+strip state and 16 KB alignment, test offline on each ABI and compare two clean builds before
+updating the checksums. Keep `app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip`
+and `app/build/outputs/mapping/release/mapping.txt` with the private build records. The AAB
+also carries symbol metadata for Play diagnostics; it is not installed on the phone. Measure
+delivered APKs or use bundletool with a recorded device profile to estimate download size.
 
 ## Languages
 
@@ -21,13 +37,18 @@ download, the search results count, and the PDF page counter. Repeat the command
 
 Use a fresh, disposable emulator (API 29+ for the SAF check). Turn off Wi-Fi and mobile data.
 The runner checks the debug app has no scheduled work, uses a temporary library, and exercises
+launch and immediate Back while storage is blocked,
 real libtorrent start, resume and changes between subject and book selections, job constraints, the notification action,
 drive grants, a rejected loopback import, a wrapper folder with opaque IDs, a map tile request,
 a generated two-page PDF with a nested outline and one blank page, and private notes, lists,
 highlights and deletion. It also restores study progress and notes with a missing book, and
 tries English and Hindi speech. With both fixtures it also checks mixed title/article results,
 missing files, the download notification destination, blocked Resume and Resume all during
-a recheck, and Quick Find scope and restoration while the readable library changes. With
+a recheck, independent verification with a stalled sibling, separate sharing checkpoints,
+missing or damaged local metadata, stale removal confirmations, grouped pause and failure
+announcements, renderer loss, offline WebView search and Quick Find scope and
+restoration while the readable library changes. The large inventory check uses sparse
+placeholders only to measure metadata reads; it never publishes them as saved books. With
 enough space in the app's external cache it moves the temporary pack there and back to
 test an article link from before the move. The report
 distinguishes completed speech from a missing offline voice.
@@ -47,6 +68,10 @@ verification, cancelling a full Computing upgrade, detection of same-length corr
 Supply *Where There Is No Doctor* chapter 1 as well for the browser room, interrupted HTTP
 copy, readiness, Quick Find title and article results, and bilingual Ask Ark checks.
 The runner reports `SKIP` for missing fixtures.
+For additional coverage with those two books, put `zimgit-water_en_2024-08.zim` from the
+signed pack in `cache/ark-test.water.zim` to test the hidden About panel. Put a local India
+`places.tsv` in `cache/ark-test.tsv` to replace the two-row map search fixture. The map check
+exercises the real Android worker and rapid query changes with a stub map, without tiles.
 
 ```sh
 adb shell -T 'run-as cc.esdy.ark.debug sh -c "cat > cache/ark-test.zim"' < /path/to/python-docs.zim
@@ -58,7 +83,7 @@ the exception and returns code `0`. The adb process exit status alone does not i
 
 ```sh
 adb shell am instrument -w -r cc.esdy.ark.debug.test/cc.esdy.ark.ArkInstrumentation
-adb shell run-as cc.esdy.ark.debug rm -f cache/ark-test.zim cache/ark-test.pdf
+adb shell run-as cc.esdy.ark.debug rm -f cache/ark-test.zim cache/ark-test.pdf cache/ark-test.water.zim cache/ark-test.tsv
 ```
 
 ## Quick Find, catalogue and saved reading checks
@@ -95,3 +120,19 @@ On an empty shelf with no network, **Browse books** should show 483 choices from
   view. Pages without a text layer still support bookmarks and notes.
 - Clear history and reset PDF positions; the bookmarks should remain. Remove a book or disconnect
   the card; the saved place should explain how to recover and still allow editing or deletion.
+
+## Backup and restore checks
+
+- In **Tools → Back up reading data**, save a backup, then add a bookmark and change the
+  theme. Preview the backup. **Merge** should keep the new bookmark and local theme.
+  **Replace** should ask first, then restore the original data and appearance. Restart and
+  verify that the downloaded books and transfer settings survived both operations.
+- One `.arkbackup` file holds at most 8 MiB, 5,000 bookmarks, 512 lists, 50,000 list
+  entries and 50,000 highlights. A merge that exceeds a limit must not be offered.
+  A valid library already over a limit can use **Save all parts as a ZIP**. Extract the
+  ZIP with a file manager and open the individual `.arkbackup` files in Ark. Each part
+  stands alone; a bookmark may repeat so a list never refers to a missing place.
+  Only merge parts that fit. Replacing with one part discards the other data on the phone.
+- `RestoreJournalTest` interrupts the restore at each store write and the final rename.
+  `BookmarkCapacityTest` checks multibyte text, the last byte of a full file, and recovery
+  of a list larger than one backup.

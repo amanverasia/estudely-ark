@@ -1,4 +1,7 @@
+import com.android.build.api.artifact.SingleArtifact
+import java.security.MessageDigest
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins { id("com.android.application") }
 
@@ -15,7 +18,7 @@ val building = gradle.startParameter.taskNames.joinToString(" ")
 val releaseBuild = building.contains("Release", ignoreCase = true)
 
 // Version codes: base * 10 + ABI (1 armeabi-v7a, 2 arm64-v8a, 3 x86_64; 0 universal and debug).
-val baseVersionCode = 310
+val baseVersionCode = 311
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 3)
 
 // Only these signed files belong in the APK, never unrelated test fixtures.
@@ -28,16 +31,64 @@ abstract class TargetManifest : DefaultTask() {
     }
 }
 
+// AGP only warns when it cannot strip an AAR. Verify what actually ships, including the Play
+// bundle, against the reviewed outputs of the pinned NDK. Diagnostic symbols are not install data.
+abstract class CheckNativePackages : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val checksums: RegularFileProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val packages: ConfigurableFileCollection
+
+    @TaskAction fun verify() {
+        val expected = checksums.get().asFile.readLines().associate { it.substringAfter("  ") to it.substringBefore("  ") }
+        val abis = expected.keys.map { it.split('/')[1] }.toSet()
+        val variants = mutableSetOf<Set<String>>()
+        val archives = packages.asFileTree.files.filter { it.extension == "apk" || it.extension == "aab" }
+        check(archives.isNotEmpty()) { "No Android release packages found" }
+        for (file in archives) ZipFile(file).use { zip ->
+            val native = zip.entries().asSequence().filter { it.name.endsWith(".so") }.toList()
+            val paths = native.map { it.name.removePrefix("base/") }
+            val included = paths.map { it.split('/')[1] }.toSet()
+            check(included == abis || (file.extension == "apk" && included.size == 1 && abis.containsAll(included)))
+            check(variants.add(included) && paths.sorted() == expected.keys.filter { it.split('/')[1] in included }.sorted()) {
+                "Unexpected ABI or native library list in ${file.name}"
+            }
+            for ((entry, path) in native.zip(paths)) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                zip.getInputStream(entry).use { stream ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                check(digest.digest().toHexString() == expected[path]) {
+                    "$path differs from the stripped release binary. Check the NDK and dependency pins."
+                }
+            }
+            if (file.extension == "apk") check(file.length() - native.sumOf { it.compressedSize } <= 9_000_000L) {
+                "Non-native APK payload exceeds the 9 MB budget in ${file.name}"
+            }
+        }
+        if (archives.first().extension == "apk") check(variants == abis.map { setOf(it) }.toSet() + setOf(abis)) {
+            "Expected the universal installer and a standalone APK for each supported ABI"
+        }
+    }
+}
+
 android {
     namespace = "cc.esdy.ark"
     compileSdk = 36
+    // Pin the strip tool used on the JNI libraries supplied by the ZIM and torrent AARs.
+    ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "cc.esdy.ark"
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "cc.esdy.ark.ArkInstrumentation"
         versionCode = baseVersionCode * 10
-        versionName = "3.1"
+        versionName = "3.1.1"
     }
     signingConfigs {
         if (signingProps.getProperty("storeFile") != null) create("release") {
@@ -71,7 +122,11 @@ android {
     bundle { language { enableSplit = false } }
     // libkiwix also ships 32-bit x86; libtorrent4j doesn't, so that ABI could never run. Leave it out.
     packaging {
-        jniLibs { excludes += "lib/x86/**" }
+        jniLibs {
+            excludes += "lib/x86/**"
+            // The app uses libzim directly. Its JNI wrapper does not depend on libkiwix.
+            excludes += setOf("**/libkiwix.so", "**/libkiwix_wrapper.so")
+        }
         resources {
             // The three Bouncy Castle artifacts contain the same licence and JVM-only OSGi metadata.
             pickFirsts += "META-INF/LICENSE.md"
@@ -83,7 +138,7 @@ android {
     buildFeatures { buildConfig = true }
     // The signed target file list lets the edition importer work on an empty, offline phone.
     sourceSets.getByName("androidTest").assets.srcDir("src/test/resources")
-    androidResources { noCompress += listOf("torrent") }
+    androidResources { localeFilters += setOf("en", "hi") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -91,6 +146,17 @@ android {
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val apk = variant.artifacts.get(SingleArtifact.APK)
+        val bundle = variant.artifacts.get(SingleArtifact.BUNDLE)
+        for (name in listOf("assembleRelease", "bundleRelease")) {
+            val verify = tasks.register<CheckNativePackages>("check${name.replaceFirstChar { it.uppercase() }}Native") {
+                checksums.set(rootProject.layout.projectDirectory.file("gradle/release-native.sha256"))
+                packages.from(if (name == "assembleRelease") apk else bundle)
+            }
+            tasks.matching { it.name == name }.configureEach { dependsOn(verify) }
+        }
+    }
     onVariants { variant ->
         val manifest = tasks.register<TargetManifest>("copy${variant.name.replaceFirstChar { it.uppercase() }}TargetManifest") {
             signedFiles.from("src/test/resources/MANIFEST.tsv", "src/test/resources/MANIFEST.tsv.sig")

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bookmark_invalid_text">Could not save this text or place. Check the text and try again.</string>
+    <string name="bookmark_marks_full">Limit: 5,000 bookmarks. Back up your data, then remove a bookmark to add another.</string>
+    <string name="bookmark_lists_full">Limit: 512 lists. Delete a list or use an existing one.</string>
+    <string name="bookmark_members_full">Limit: 50,000 list entries. Remove a bookmark from a list to make room.</string>
+    <string name="bookmark_highlights_full">Limit: 50,000 highlights. Remove a highlight in Bookmarks first.</string>
+    <string name="bookmark_bytes_full">This change exceeds the 8 MiB backup limit. Back up your data, then shorten notes or remove saved items.</string>
+    <string name="bookmark_checking">Checking backup space. Nothing was saved. Try again in a moment.</string>
+    <string name="bookmark_unreadable">Could not check backup space. Review your saved data in Back up and restore.</string>
+    <string name="portable_prepare_error">Ark could not read all your saved data. Check Bookmarks and Study before trying again. No backup was created.</string>
+    <string name="portable_parts_needed">Your data exceeds the 8 MiB or item limits for one backup. You can save everything in parts.</string>
+    <string name="portable_save_parts">Save all parts as a ZIP</string>
+    <string name="portable_parts_hint">Keep the ZIP. Extract it in a file manager, then choose an .arkbackup file to restore that part. Some bookmarks repeat to keep lists intact. Merge only the parts that fit. Replace deletes other data on this phone.</string>
+    <string name="portable_parts_saved">All parts saved. Keep the ZIP and extract it before choosing a backup to restore.</string>
+</resources>

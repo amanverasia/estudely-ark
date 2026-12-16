@@ -144,7 +144,11 @@ final class QuickNavigation {
                 return;
             }
         }
-        // A temporary tool or a reader above an editor/cart must have a way back.
+        launch(host, item);
+    }
+
+    /** A temporary tool or a reader above an editor/cart must have a way back. */
+    static void launch(ArkActivity host, Item item) {
         Bundle route = new Bundle();
         route.putBinder("internal", INTERNAL);
         route.putString("destination", item.name());

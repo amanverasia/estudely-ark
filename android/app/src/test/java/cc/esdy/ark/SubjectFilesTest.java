@@ -31,8 +31,9 @@ public class SubjectFilesTest {
             Files.createDirectories(root.resolve(path).getParent());
             Files.write(root.resolve(path), new byte[]{1, 2});
         }
-        assertEquals(Map.of(food, 4L, "Extras/iFixit", 2L),
+        assertEquals(Map.of(food, 2L),
                 SubjectFiles.leftovers(root.toFile(), catalog, files, Set.of(saved)));
+        assertEquals(4, SubjectFiles.stages(root.toFile(), catalog, files, false));
         SubjectFiles.remove(root.toFile(), files, catalog.find(food), Set.of(saved));
         assertFalse(Files.exists(root.resolve(food + "/a")));
         assertFalse(Files.exists(root.resolve(food + "/b.part")));
@@ -49,7 +50,8 @@ public class SubjectFilesTest {
         Files.createDirectories(root.resolve(subject));
         Files.write(root.resolve(saved), new byte[4]);
         Files.write(root.resolve(other + ".part"), new byte[2]);
-        assertEquals(Map.of(subject, 2L), SubjectFiles.leftovers(root.toFile(), catalog, files, Set.of(saved)));
+        assertTrue(SubjectFiles.leftovers(root.toFile(), catalog, files, Set.of(saved)).isEmpty());
+        assertEquals(2, SubjectFiles.stages(root.toFile(), catalog, files, false));
         SubjectFiles.remove(root.toFile(), files, catalog.find(subject), Set.of(saved));
         assertFalse(Files.exists(root.resolve(other + ".part")));
         assertTrue(Files.exists(root.resolve(saved)));
@@ -57,5 +59,31 @@ public class SubjectFilesTest {
         SubjectFiles.remove(root.toFile(), files, catalog.find(saved), Set.of(other));
         assertFalse(Files.exists(root.resolve(saved)));
         assertTrue(Files.exists(root.resolve(other)));
+    }
+
+    @Test public void stagesAreIndependentOfSavedBooksAndNeverFollowLinksOrUnrelatedNames() throws IOException {
+        Path root = temp.newFolder("pack").toPath(), outside = temp.newFolder("outside").toPath();
+        String folder = "Core/07-Computing-and-Documentation", saved = folder + "/a.zim";
+        String pending = folder + "/b.zim", linked = folder + "/sub/book.pdf";
+        List<String> paths = List.of(saved, pending, linked, "MANIFEST.tsv", "AI/Runner/program");
+        ModuleCatalog catalog = ModuleCatalog.build(paths, List.of(7L, 4L, 3L, 1L, 6L));
+        Files.createDirectories(root.resolve(folder));
+        Files.write(root.resolve(saved), new byte[7]);
+        Files.write(root.resolve(saved + ".part"), new byte[2]);
+        Files.write(root.resolve(pending + ".part"), new byte[3]);
+        Files.write(root.resolve("MANIFEST.tsv.import.part"), new byte[1]);
+        Files.write(root.resolve(folder + "/private.part"), new byte[11]);
+        Files.write(outside.resolve("book.pdf.part"), new byte[9]);
+        Files.createSymbolicLink(root.resolve(folder + "/sub"), outside);
+        Files.createSymbolicLink(root.resolve(pending + ".import.part"), outside.resolve("book.pdf.part"));
+        assertEquals(6, SubjectFiles.stages(root.toFile(), catalog, paths, false));
+        SubjectFiles.removeVerifiedStage(root.toFile(), saved);
+        assertEquals(4, SubjectFiles.stages(root.toFile(), catalog, paths, true));
+        assertEquals(0, SubjectFiles.stages(root.toFile(), catalog, paths, false));
+        assertTrue(Files.exists(root.resolve(saved)));
+        assertTrue(Files.exists(root.resolve(folder + "/private.part")));
+        assertTrue(Files.exists(root.resolve(pending + ".import.part")));
+        SubjectFiles.remove(root.toFile(), paths, catalog.find(folder), Set.of(saved));
+        assertTrue(Files.exists(outside.resolve("book.pdf.part")));
     }
 }

@@ -21,6 +21,9 @@ final class AskEvidence {
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}]*");
     private static final Pattern BREAK = Pattern.compile("[.!?](?=\\s|$)|[।॥]|\\n\\s*\\n");
     private static final Pattern SPACE = Pattern.compile("[\\s\\p{Z}]+");
+    // Some archive search pages leave the status as unmarked text after the list.
+    private static final Pattern SEARCH_STATUS = Pattern.compile(
+            "(?i)no (?:results?|matches)(?: (?:were )?found)? for (?:this|your|the) search(?: request| query)?[.!]?");
     private static final Set<String> STOP = new HashSet<>(Arrays.asList((
             "a about an and are as at be by can could describe did do does explain for from happen happens "
             + "how i in is it me of on or please should tell that the this to was we what when where which "
@@ -120,6 +123,7 @@ final class AskEvidence {
             String quote = SPACE.matcher(text.substring(start, next)).replaceAll(" ").trim();
             start = next;
             if (quote.isEmpty() || quote.length() > MAX_QUOTE || quote.endsWith("?")) continue;
+            if (page < 0 && SEARCH_STATUS.matcher(quote).matches()) continue;
             int score = score(quote);
             if (score > bestScore) {
                 best = quote;

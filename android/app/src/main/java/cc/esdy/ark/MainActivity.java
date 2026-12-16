@@ -35,8 +35,6 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
-import org.kiwix.libkiwix.JNIKiwix;
-
 /** Quick Find, saved library and live downloads. LibraryEngine remains the source of truth. */
 public class MainActivity extends ArkActivity {
     private static final int REQUEST_BOOKS = 42, REQUEST_READINESS = 43, REQUEST_BACKUP = 44;
@@ -59,6 +57,8 @@ public class MainActivity extends ArkActivity {
     private final Set<AlertDialog> alerts = new HashSet<>();
     private LibraryTransfers transfers;
     private LibrarySnapshot snapshot;
+    private Bundle transferState, pendingResult;
+    private boolean debugLaunch;
     private String readinessAction;
     private String renderedKey = "";
     private final List<Consumer<LibrarySnapshot>> bindings = new ArrayList<>();
@@ -69,18 +69,20 @@ public class MainActivity extends ArkActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        new JNIKiwix(this);
-        engine = LibraryEngine.get(this);
         style = new ArkUi(this);
         style.applyWindow(this);
         presentation = getPreferences(MODE_PRIVATE);
         pending.addAll(presentation.getStringSet("subjectDraft", new HashSet<>()));
-        pending.removeIf(id -> engine.catalog.find(id) == null);
         if (state != null) {
             try {
                 screen = Screen.valueOf(state.getString("screen", "SEARCH"));
                 parent = Screen.valueOf(state.getString("parent", "LIBRARY"));
+                if (state.containsKey("route")) route = QuickNavigation.Item.valueOf(state.getString("route"));
             } catch (IllegalArgumentException ignored) {}
+            transferState = state.getBundle("transfers");
+            if (transferState == null && state.containsKey("importTree")) transferState = state;
+            pendingResult = state.getBundle("pendingResult");
+            readinessAction = state.getString("readinessAction");
             savedOnly = state.getBoolean("savedOnly");
             readerTool = state.getBoolean("readerTool");
             for (Screen s : Screen.values()) scrollPositions.put(s, state.getInt("scroll:" + s.name()));
@@ -94,12 +96,33 @@ public class MainActivity extends ArkActivity {
                 retained == null ? QuickFind.Session.restore(state) : retained, work);
         body.addView(style.text(getString(R.string.opening), 15, style.muted, false));
         BackCompat.register(this, this::handleBack);
+        debugLaunch = BuildConfig.DEBUG && state == null;
+        // Reading and decoding the multi-megabyte torrent and starting JNI can take longer than
+        // the first frame. The shell and Back are usable while the process-wide engine warms up.
+        work.snapshot(() -> {
+            LibraryEngine library = LibraryEngine.get(getApplicationContext());
+            ui.post(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                engine = library;
+                if (alive) resumeLibrary();
+            });
+        });
+    }
+
+    private void attachLibrary() {
+        pending.removeIf(id -> engine.catalog.find(id) == null);
         if (engine.sharingOn()) SeedJob.schedule(this, true);
         DownloadService.restorePending(this);
-        if (BuildConfig.DEBUG && state == null) handleTestIntent(getIntent());
         transfers = new LibraryTransfers(this, style, engine, work, ui);
         settings = new LibrarySettings(this, style, engine, transfers, work, ui);
-        transfers.restore(state);
+        transfers.restore(transferState);
+        transferState = null;
+        if (pendingResult != null) {
+            Bundle result = pendingResult;
+            pendingResult = null;
+            handleResult(result.getInt("request"), result.getInt("result"), result.getParcelable("data"));
+        }
+        if (BuildConfig.DEBUG && debugLaunch) handleTestIntent(getIntent());
     }
 
     @Override public void onConfigurationChanged(android.content.res.Configuration config) {
@@ -156,15 +179,18 @@ public class MainActivity extends ArkActivity {
         }
     }
 
-    void requestSnapshot() {
-        if (!alive || isDestroyed()) return;
+    void requestSnapshot() { requestSnapshot(false); }
+
+    private void requestSnapshot(boolean progressTick) {
+        if (!alive || transfers == null || isDestroyed() || isFinishing()) return;
         if (refreshing) { refreshAgain = true; return; }
         refreshing = true;
         ui.removeCallbacks(ticker);
+        LibrarySnapshot previous = progressTick ? snapshot : null;
         work.snapshot(() -> {
             LibrarySnapshot result = null;
             try {
-                result = new LibrarySnapshot(getApplicationContext(), engine);
+                result = new LibrarySnapshot(getApplicationContext(), engine, previous);
             } catch (RuntimeException ignored) {
                 // The next tick can retry a snapshot that failed.
             } finally {
@@ -174,7 +200,8 @@ public class MainActivity extends ArkActivity {
                     if (!alive || isDestroyed()) return;
                     long delay = next == null ? 2_000 : next.refreshMillis();
                     if (navigation.isOpen()) delay = Math.min(delay, 5_000);
-                    ui.postDelayed(ticker, refreshAgain ? 0 : delay);
+                    if (refreshAgain) ui.post(this::requestSnapshot);
+                    else ui.postDelayed(ticker, delay);
                     refreshAgain = false;
                     if (next == null) return;
                     snapshot = next;
@@ -478,13 +505,13 @@ public class MainActivity extends ArkActivity {
         style.add(body, style.button(getString(R.string.browse_books), false, v -> browseBooks()), 14);
         LinearLayout filters = style.row(); filters.setPadding(dp(4), dp(4), dp(4), dp(4));
         filters.setBackground(style.bg(style.soft, 12));
-        filter(filters, getString(R.string.available_count, engine.catalog.modules.size() - snapshot.ready.size()), !savedOnly, false);
-        filter(filters, getString(R.string.on_phone, snapshot.ready.size()), savedOnly, true);
+        filter(filters, getString(R.string.available_count, engine.catalog.modules.size() - snapshot.readableSubjects.size()), !savedOnly, false);
+        filter(filters, getString(R.string.on_phone, snapshot.readableSubjects.size()), savedOnly, true);
         style.add(body, filters, 19);
         LinearLayout catalogue = panel();
         int count = 0;
         for (ModuleCatalog.Module m : engine.catalog.modules) {
-            boolean ready = snapshot.states.get(m.id) == LibraryEngine.State.READY;
+            boolean ready = snapshot.files.whole.contains(m.id);
             if (savedOnly != ready) continue;
             if (count++ > 0) catalogue.addView(style.divider());
             catalogue.addView(subjectRow(m, ready));
@@ -527,12 +554,22 @@ public class MainActivity extends ArkActivity {
             row.addView(style.icon("next", style.blue, 19));
             style.clickable(row, style.card, 10, v -> openModule(m));
             ArkUi.group(row, getString(R.string.ready_open, m.title(this)));
+        } else if (snapshot.verified.contains(m.id)) {
+            subtitle.setText(R.string.review_unavailable);
+            row.addView(style.icon("next", style.blue, 19));
+            style.clickable(row, style.card, 10, v -> navigate(QuickNavigation.Item.CHECK));
+            ArkUi.group(row, getString(R.string.details, m.title(this), subtitle.getText()));
         } else if (active) {
             subtitle.setText(gb(m.bytes));
             TextView status = style.text("", 11, style.blue, true); row.addView(status);
             bindings.add(s -> {
                 subtitle.setText(getString(R.string.details, gb(m.bytes), moduleStatus(m)));
-                status.setText(s.states.get(m.id) == LibraryEngine.State.CHECKING ? getString(R.string.checking) : modulePercent(m) + "%");
+                boolean checking = s.states.get(m.id) == LibraryEngine.State.CHECKING;
+                int progress = modulePercent(m);
+                status.setText(checking ? getString(R.string.checking) : progress + "%");
+                row.setContentDescription(getString(R.string.details_three,
+                        getString(R.string.progress_open, m.title(this)), subtitle.getText(),
+                        checking ? status.getText() : getString(R.string.percent_downloaded, progress)));
             });
             style.clickable(row, style.card, 10, v -> show(Screen.DOWNLOADS));
             ArkUi.group(row, getString(R.string.progress_open, m.title(this)));
@@ -942,7 +979,7 @@ public class MainActivity extends ArkActivity {
     private int modulePercent(ModuleCatalog.Module m) { return (int) Math.min(100, m.bytes > 0 ? snapshot.bytes(m) * 100 / m.bytes : 0); }
     private String downloadStatus() {
         if (snapshot.moving) return snapshot.recovering ? getString(R.string.move_finishing) : getString(R.string.move_running);
-        if (snapshot.moveRecoveryPending) return getString(R.string.move_attention);
+        if (snapshot.moveRecoveryPending || snapshot.cleanupDeferred) return getString(R.string.move_attention);
         if (!snapshot.storageAvailable) return getString(R.string.storage_reinsert, snapshot.storageName);
         if (snapshot.paused) return getString(R.string.paused_user);
         if (snapshot.checking != null) return getString(R.string.checking_files);
@@ -954,13 +991,14 @@ public class MainActivity extends ArkActivity {
     }
     private String moduleStatus(ModuleCatalog.Module m) {
         if (snapshot.moving) return snapshot.recovering ? getString(R.string.finishing_move) : getString(R.string.moving_library);
-        if (snapshot.moveRecoveryPending) return getString(R.string.move_problem);
+        if (snapshot.moveRecoveryPending || snapshot.cleanupDeferred) return getString(R.string.move_problem);
         if (!snapshot.storageAvailable) return getString(R.string.storage_offline, snapshot.storageName);
         LibraryEngine.State s = snapshot.states.get(m.id);
         if (s == LibraryEngine.State.CHECKING) return getString(R.string.file_check);
         if (s == LibraryEngine.State.PAUSED) return getString(R.string.paused_user);
         if (s == LibraryEngine.State.FAILED) return getString(R.string.check_failed);
         if (snapshot.paused) return getString(R.string.paused);
+        if (snapshot.limited && !snapshot.running) return getString(R.string.paused_android);
         if (snapshot.queuedForNetwork) return getString(R.string.queued);
         if (!snapshot.running) return snapshot.bytes(m) > 0 ? getString(R.string.resume_ready) : getString(R.string.not_downloaded);
         return getString(R.string.downloaded_size, gb(snapshot.bytes(m)));
@@ -998,7 +1036,12 @@ public class MainActivity extends ArkActivity {
             toast(getString(R.string.subject_busy)); return;
         }
         if (m.isBook()) {
-            File file = new File(engine.packDir(), m.id);
+            File file = engine.readableBook(m.id);
+            if (file == null) {
+                requestSnapshot();
+                navigate(QuickNavigation.Item.CHECK);
+                return;
+            }
             Class<?> reader = m.id.endsWith(".pdf") ? PdfActivity.class : ZimActivity.class;
             startActivity(new Intent(this, reader).putExtra("path", file.getAbsolutePath()));
         } else startActivity(new Intent(this, ModuleActivity.class).putExtra("module", m.id));
@@ -1023,11 +1066,24 @@ public class MainActivity extends ArkActivity {
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
-        transfers.onPermissionsResult(request);
+        if (transfers != null) transfers.onPermissionsResult(request);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        // On process recreation the picker result is delivered before onResume, potentially
+        // before the library exists. Replay it once, after restoring any outstanding drive grant.
+        if (transfers == null) {
+            pendingResult = new Bundle();
+            pendingResult.putInt("request", request);
+            pendingResult.putInt("result", result);
+            pendingResult.putParcelable("data", data);
+            return;
+        }
+        handleResult(request, result, data);
+    }
+
+    private void handleResult(int request, int result, Intent data) {
         if (request == REQUEST_READINESS || request == REQUEST_BACKUP || request == REQUEST_BOOKS
                 || request == LibraryTransfers.REQUEST_IMPORT_TREE) {
             if (result != RESULT_OK) cancelTool();
@@ -1076,14 +1132,22 @@ public class MainActivity extends ArkActivity {
     private LinearLayout panel() { LinearLayout p = style.column(); p.setBackground(style.bg(style.card, 15, style.line)); p.setClipToOutline(true); return p; }
     void toast(String message) { if (!isDestroyed()) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show(); }
 
-    private final Runnable ticker = () -> { transfers.maybeShowImportResult(); requestSnapshot(); };
+    private final Runnable ticker = () -> { transfers.maybeShowImportResult(); requestSnapshot(true); };
     @Override protected void onResume() {
-        super.onResume(); alive = true; engine.addListener(listener);
+        super.onResume();
+        alive = true;
+        if (engine != null) resumeLibrary();
+    }
+
+    private void resumeLibrary() {
+        if (transfers == null) attachLibrary();
+        if (isFinishing()) return;
+        engine.addListener(listener);
         find.reloadRecent();
         transfers.maybeShowImportResult();
         engine.recoverInBackground();
         if (engine.pausedByLimit()) resumePendingDownload();
-        ui.post(ticker);
+        requestSnapshot();
     }
 
     private void resumePendingDownload() {
@@ -1091,25 +1155,30 @@ public class MainActivity extends ArkActivity {
         if (!engine.pausedByUser() && !DownloadService.isRunning() && !storageBusy
                 && !transfers.choosingSource() && !ImportService.isRunning()
                 && !engine.isRechecking() && !PackServerService.isRunning() && !LibraryMoveService.isRunning()
-                && engine.storageAvailable() && !engine.waiting().isEmpty()) {
+                && !engine.moveCleanupDeferred() && engine.storageAvailable() && !engine.waiting().isEmpty()) {
             // Resume an existing request silently. Only a user action should open the picker or ask for permission.
             startForegroundService(new Intent(this, DownloadService.class));
         }
     }
-    @Override protected void onPause() { alive = false; engine.removeListener(listener); ui.removeCallbacks(ticker); super.onPause(); }
+    @Override protected void onPause() {
+        alive = false;
+        if (engine != null) engine.removeListener(listener);
+        ui.removeCallbacks(ticker);
+        super.onPause();
+    }
     @Override protected void onStop() {
         find.pause();
-        transfers.stopReceiveDiscovery();
+        if (transfers != null) transfers.stopReceiveDiscovery();
         super.onStop();
     }
     @Override protected void onDestroy() {
         find.close();
-        transfers.close();
+        if (transfers != null) transfers.close();
         // Dismiss without cancelling so the next activity can reuse the drive grant.
         for (AlertDialog dialog : new ArrayList<>(alerts)) dialog.dismiss();
         alerts.clear();
-        if (isFinishing()) transfers.releaseImportTree();
-        settings.close();
+        if (isFinishing() && transfers != null) transfers.releaseImportTree();
+        if (settings != null) settings.close();
         work.shutdownNow();
         ui.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -1119,7 +1188,15 @@ public class MainActivity extends ArkActivity {
         find.save(state);
         state.putBoolean("readerTool", readerTool);
         state.putString("parent", parent.name());
-        transfers.save(state);
+        if (route != null) state.putString("route", route.name());
+        if (pendingResult != null) state.putBundle("pendingResult", pendingResult);
+        if (readinessAction != null) state.putString("readinessAction", readinessAction);
+        Bundle drive = transferState;
+        if (transfers != null) {
+            drive = new Bundle();
+            transfers.save(drive);
+        }
+        if (drive != null && !drive.isEmpty()) state.putBundle("transfers", drive);
         scrollPositions.put(screen, scroll.getScrollY()); state.putString("screen", screen.name()); state.putBoolean("savedOnly", savedOnly);
         for (Screen s : Screen.values()) state.putInt("scroll:" + s.name(), scrollPositions.getOrDefault(s, 0)); super.onSaveInstanceState(state);
     }
@@ -1127,6 +1204,7 @@ public class MainActivity extends ArkActivity {
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() { handleBack(); }
     private void handleBack() {
+        if (snapshot == null) { finish(); return; }
         if (screen == Screen.SUBJECTS) show(parent);
         else if (screen != Screen.SEARCH && isTaskRoot()) show(Screen.SEARCH);
         else if (!find.home()) finish();
@@ -1139,7 +1217,10 @@ public class MainActivity extends ArkActivity {
             navigation.dismiss();
             requestSnapshot();
         }
-        if (BuildConfig.DEBUG) handleTestIntent(i);
+        if (BuildConfig.DEBUG) {
+            if (transfers == null) debugLaunch = true;
+            else handleTestIntent(i);
+        }
     }
     private void handleTestIntent(Intent i) {
         String selected = i.getStringExtra("select");

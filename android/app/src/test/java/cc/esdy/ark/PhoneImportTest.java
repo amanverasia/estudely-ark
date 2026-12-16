@@ -22,6 +22,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -226,7 +227,8 @@ public class PhoneImportTest {
         assertEquals(Set.of(SUBJECT), PackImport.defaultSelection(rows));
         // Even a caller passing both parent and child plans can never queue a file twice.
         assertEquals(1, PackImport.copy(manifest, rows, src, pack, new Progress(), imported::add).imported);
-        assertEquals(List.of(Set.of(PDF), Set.of(SUBJECT)), imported);
+        // The new ZIM is checkpointed before checking the old PDF; the final edit folds both into the subject.
+        assertEquals(List.of(Set.of(PDF), Set.of(ZIM), Set.of(SUBJECT)), imported);
         assertEquals(List.of(PDF + ":full", ZIM + ":full"), requests);
         assertTrue(plan(src, Set.of(SUBJECT)).stream().allMatch(p -> p.status == PackImport.Status.ALREADY_SAVED));
         listing = PDF + "\t" + pdf.length + "\n";
@@ -234,6 +236,53 @@ public class PhoneImportTest {
         assertEquals(1, single.size());
         assertEquals(PDF, single.get(0).module.id);
         assertEquals(PackImport.Status.ALREADY_SAVED, single.get(0).status);
+    }
+
+    @Test public void individuallySelectedBooksShareOneDestinationManifestCheck() throws Exception {
+        HttpPackSource src = source("books");
+        List<PackImport.SubjectPlan> chosen = PackImport.select(plan(src, Set.of()), Set.of(ZIM, PDF));
+        Path list = pack.toPath().resolve("MANIFEST.tsv"), sig = pack.toPath().resolve("MANIFEST.tsv.sig");
+        Files.write(list, manifest.bytes);
+        Files.write(sig, manifest.signature.getBytes(StandardCharsets.US_ASCII));
+        FileTime marker = FileTime.fromMillis(1_000_000_000_000L);
+        PackImport.Summary result = PackImport.copy(manifest, chosen, src, pack, new Progress(), ids -> {
+            imported.add(ids);
+            if (imported.size() == 1) {
+                // Backdate access after the first commit: a second read updates it even with relatime.
+                Files.setAttribute(list, "lastAccessTime", marker);
+                Files.setAttribute(sig, "lastAccessTime", marker);
+            }
+        });
+        assertEquals(2, result.imported);
+        assertEquals(List.of(Set.of(ZIM), Set.of(PDF)), imported);
+        assertEquals(marker, Files.getAttribute(list, "lastAccessTime"));
+        assertEquals(marker, Files.getAttribute(sig, "lastAccessTime"));
+    }
+
+    @Test public void interruptedSubjectPublishesTheCheckedBookAndResumesOnlyTheNextBook() throws Exception {
+        Progress timeout = new Progress() {
+            @Override public void file(String id, String rel, long done, long total) {
+                if (rel.equals(PDF)) interrupted = true;
+            }
+        };
+        PackImport.Summary stopped = copy(SUBJECT, timeout);
+        assertTrue(stopped.cancelled);
+        assertEquals(1, stopped.imported);
+        assertEquals(List.of(Set.of(ZIM)), imported);
+        assertArrayEquals(zim, Files.readAllBytes(new File(pack, ZIM).toPath()));
+        assertFalse(new File(pack, PDF).exists());
+        long prefix = PackImport.partialBytes(pack);
+        assertTrue(prefix > 0 && prefix <= pdf.length);
+
+        requests.clear();
+        HttpPackSource src = source("retry");
+        List<PackImport.SubjectPlan> chosen = PackImport.select(plan(src, Set.of(ZIM)), Set.of(SUBJECT));
+        assertEquals(pdf.length - prefix, chosen.get(0).missingBytes);
+        assertEquals(1, PackImport.copy(manifest, chosen, src, pack, new Progress(), imported::add).imported);
+        assertEquals(List.of(Set.of(ZIM), Set.of(SUBJECT)), imported);
+        assertEquals(prefix == pdf.length ? List.of() : List.of(PDF + ":bytes=" + prefix + "-"), requests);
+        assertArrayEquals(pdf, Files.readAllBytes(new File(pack, PDF).toPath()));
+        assertEquals(0, PackImport.partialBytes(pack));
     }
 
     @Test public void aFreshSessionResumesTheExactOffsetAndReportsOnlyOutstandingBytes() throws Exception {

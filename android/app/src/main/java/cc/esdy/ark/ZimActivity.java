@@ -1,6 +1,5 @@
 package cc.esdy.ark;
 
-import cc.esdy.ark.ui.ArkUi;
 import cc.esdy.ark.ui.BackCompat;
 
 import android.content.Context;
@@ -15,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -27,16 +27,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import org.kiwix.libkiwix.JNIKiwix;
 import org.kiwix.libzim.Archive;
+import org.kiwix.libzim.Item;
 
 /** Reads one ZIM archive offline, with title suggestions and full-text search. */
 public class ZimActivity extends WebReaderActivity {
@@ -47,21 +45,20 @@ public class ZimActivity extends WebReaderActivity {
     private LinearLayout results;
     private ScrollView resultsScroll;
     private ZimWebClient client;
-    private ArkUi ui;
+    private ZimWebClient opened; // Worker-owned, including the interval before delivery to the UI.
+    private ReaderSource source;
+    private Bundle restored, history;
+    private boolean pagePending;
     private EditText query;
-    /** Searches and PDF copies run here, so a large archive can't freeze the screen. */
+    /** Serialize open/close with searches and PDF copies. WebView reads use ZimWebClient's lock. */
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final LibrarySearchWork searches = new LibrarySearchWork(worker, callback ->
-            runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) callback.run();
-            }));
+    private final LibrarySearchWork opening = new LibrarySearchWork(worker, this::postIfLive);
+    private final LibrarySearchWork searches = new LibrarySearchWork(worker, this::postIfLive);
     private String submittedQuery;
-    /** Copies of PDFs taken out of archives are kept this long, then removed. */
-    static final long PDF_COPY_MAX_AGE_MS = 24 * 60 * 60 * 1000L;
-    private boolean openingPdf;
-    /** The archive on disk, used for the "continue reading" history and the toolbar title. */
-    private File archiveFile;
-    private String archivePath;
+    private final LibrarySearchWork attachments = new LibrarySearchWork(worker, callback ->
+            runOnUiThread(() -> {
+                if (reading()) callback.run();
+            }));
     private Bookmarks.Toggle bookmark;
     private String articleUrl;
     private VoicePlayer voice;
@@ -69,20 +66,84 @@ public class ZimActivity extends WebReaderActivity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        File f = new File(getIntent().getStringExtra("path"));
-        archiveFile = f;
-        LibraryEngine engine = LibraryEngine.get(this);
-        archivePath = Bookmark.relative(engine.packDir(), f);
-        // Only the debug reader hooks open standalone fixtures outside the library.
-        if ((!BuildConfig.DEBUG || archivePath != null) && !f.equals(engine.readableBook(archivePath))) {
-            Toast.makeText(this, R.string.catalog_missing, Toast.LENGTH_LONG).show();
-            finish();
-            return;
+        restored = b;
+        history = (Bundle) getLastNonConfigurationInstance();
+        BackCompat.register(this, this::handleBack);
+    }
+
+    private void postIfLive(Runnable action) {
+        runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) action.run(); });
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (isFinishing()) return;
+        ReaderSource previous = source;
+        String id = previous != null ? previous.id : restored == null ? null : restored.getString("bookId");
+        String path = getIntent().getStringExtra("path");
+        String entry = getIntent().getStringExtra("entry");
+        boolean exact = getIntent().getBooleanExtra("bookmark", false);
+        String article = restored == null ? null : restored.getString("article");
+        opening.start(request -> {
+            try {
+                LibraryEngine engine = LibraryEngine.get(this);
+                ReaderSource current = ReaderSource.resolve(engine.packDir(), id, path, BuildConfig.DEBUG, engine::readableBook);
+                if (request.isCancelled()) return;
+                if (current == null) unavailable(request, R.string.catalog_missing);
+                else if (previous != null) {
+                    request.post(() -> {
+                        // Recreate through the normal WebView history/article and search-state restore path.
+                        if (!previous.sameFile(current)) { recreate(); return; }
+                        resumeWeb();
+                        if (pagePending) pageFinished();
+                        else refreshHighlights();
+                    });
+                } else {
+                    ZimWebClient archive = new ZimWebClient(ZimArchives.open(current.file));
+                    opened = archive;
+                    if (request.isCancelled()) return;
+                    String url = startUrl(archive, article, entry, exact);
+                    if (url == null) {
+                        unavailable(request, R.string.bookmark_place_missing);
+                        return;
+                    }
+                    String title = ModuleActivity.displayName(current.file);
+                    if (!current.stillCurrent(engine.packDir(), engine::readableBook)) {
+                        unavailable(request, R.string.catalog_missing);
+                        return;
+                    }
+                    request.post(() -> {
+                        source = current;
+                        client = archive;
+                        showReader(title, url, restored);
+                        restored = null;
+                    });
+                }
+            } catch (Exception | LinkageError e) {
+                android.util.Log.w("EstudelyArk", "Cannot open archive", e);
+                unavailable(request, R.string.bookmark_unavailable);
+            }
+        });
+    }
+
+    private static String startUrl(ZimWebClient archive, String article, String entry, boolean exact) throws Exception {
+        if (article != null) {
+            Uri saved = Uri.parse(article);
+            if ("https".equals(saved.getScheme()) && ZimWebClient.HOST.equals(saved.getHost())) return article;
         }
-        new JNIKiwix(this);
-        ui = new ArkUi(this);
-        ui.applyWindow(this);
-        String title = ModuleActivity.displayName(f);
+        if (entry != null && !entry.isEmpty() && archive.read(a -> a.hasEntryByPath(entry), false))
+            return "https://" + ZimWebClient.HOST + "/" + Uri.encode(entry, "/");
+        return exact ? null : archive.mainUrl();
+    }
+
+    private void unavailable(LibrarySearchWork.Request request, int message) {
+        request.post(() -> {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            finish();
+        });
+    }
+
+    private void showReader(String title, String url, Bundle b) {
         setTitle(title);
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.paper);
@@ -186,50 +247,17 @@ public class ZimActivity extends WebReaderActivity {
             // On short displays a quarter of the remaining space can be smaller than one line.
             int available = bottom - t - v.getPaddingBottom() - v.getPaddingTop();
             boolean full = resultsScroll.getVisibility() == View.VISIBLE && available < ui.dp(520);
-            web.setVisibility(full ? View.GONE : View.VISIBLE);
+            if (web != null) web.setVisibility(full ? View.GONE : View.VISIBLE);
         });
         addNavigation(root, ui, QuickNavigation.Item.LIBRARY);
         setContentView(root);
-        BackCompat.register(this, this::handleBack);
-        try {
-            // The client owns the archive from here: every read goes through it, and onDestroy closes it.
-            client = new ZimWebClient(new Archive(f.getAbsolutePath()));
-            client.onPdf = this::openPdf;
-            client.darkPages = ui.dark;
-            client.onPageFinished = () -> {
-                setContentsOpen(false);
-                web.evaluateJavascript("window.arkHasContents&&window.arkHasContents()",
-                        v -> contents.setVisibility("true".equals(v) ? View.VISIBLE : View.GONE));
-                updateArticle(true);
-            };
-            web.setWebViewClient(readerClient(client));
-            Bundle history = (Bundle) getLastNonConfigurationInstance();
-            if (history == null || web.restoreState(history) == null) {
-                String url = b == null ? null : b.getString("article");
-                if (url != null && ZimWebClient.HOST.equals(Uri.parse(url).getHost())) {
-                    web.loadUrl(url);
-                } else {
-                    String entry = getIntent().getStringExtra("entry");
-                    boolean hasEntry = entry != null && !entry.isEmpty()
-                            && Boolean.TRUE.equals(client.read(a -> a.hasEntryByPath(entry), false));
-                    if (!hasEntry && getIntent().getBooleanExtra("bookmark", false)) {
-                        Toast.makeText(this, R.string.bookmark_place_missing, Toast.LENGTH_LONG).show();
-                        finish();
-                        return;
-                    }
-                    web.loadUrl(hasEntry ? "https://" + ZimWebClient.HOST + "/" + Uri.encode(entry, "/") : client.mainUrl());
-                }
-            }
-        } catch (Exception e) {
-            if (getIntent().getBooleanExtra("bookmark", false)) {
-                Toast.makeText(this, R.string.bookmark_unavailable, Toast.LENGTH_LONG).show();
-                finish();
-                return;
-            }
-            TextView error = ui.text(getString(R.string.open_error, f.getName(), e.getMessage()), 14, ui.ink, false);
-            error.setPadding(ui.dp(22), ui.dp(15), ui.dp(22), ui.dp(18));
-            root.addView(error, root.getChildCount() - 1);
-        }
+        client.onPdf = this::openPdf;
+        client.darkPages = ui.dark;
+        client.onPageFinished = this::pageFinished;
+        web.setWebViewClient(readerClient(client));
+        resumeWeb();
+        if (history == null || web.restoreState(history) == null) web.loadUrl(url);
+        history = null;
         query.setOnEditorActionListener((v, id, ev) -> { search(query.getText().toString()); return true; });
         if (b != null) {
             query.setText(b.getString("draft", ""));
@@ -245,7 +273,19 @@ public class ZimActivity extends WebReaderActivity {
             }
         });
         root.requestFocus();
-        worker.execute(this::removeOldPdfCopies);
+        worker.execute(() -> {
+            try { new AttachmentCache(getCacheDir()).clean(); }
+            catch (IOException e) { android.util.Log.w("EstudelyArk", "PDF cache cleanup failed", e); }
+        });
+    }
+
+    private void pageFinished() {
+        pagePending = !reading();
+        if (pagePending) return;
+        setContentsOpen(false);
+        web.evaluateJavascript("window.arkHasContents&&window.arkHasContents()",
+                v -> contents.setVisibility("true".equals(v) ? View.VISIBLE : View.GONE));
+        updateArticle(true);
     }
 
     // Observe both ordinary navigation and same-document changes (including history.pushState).
@@ -256,7 +296,10 @@ public class ZimActivity extends WebReaderActivity {
                 return archive.shouldInterceptRequest(view, request);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return archive.shouldOverrideUrlLoading(view, request);
+                return !reading() || archive.shouldOverrideUrlLoading(view, request);
+            }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                return rendererGone(view, R.string.bookmark_unavailable);
             }
             @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
                 voice.stop();
@@ -272,6 +315,7 @@ public class ZimActivity extends WebReaderActivity {
     }
 
     private void chooseTextSize() {
+        if (!reading()) return;
         int current = web.getSettings().getTextZoom();
         int selected = -1;
         for (int i = 0; i < AppSettings.TEXT_ZOOMS.length; i++) {
@@ -281,7 +325,7 @@ public class ZimActivity extends WebReaderActivity {
                 .setSingleChoiceItems(R.array.text_sizes, selected, (dialog, i) -> {
                     int zoom = AppSettings.TEXT_ZOOMS[i];
                     AppSettings.setTextZoom(this, zoom);
-                    web.getSettings().setTextZoom(zoom);
+                    if (web != null) web.getSettings().setTextZoom(zoom);
                     dialog.dismiss();
                 }).setNegativeButton(R.string.cancel, null).show();
     }
@@ -300,6 +344,7 @@ public class ZimActivity extends WebReaderActivity {
     }
 
     private void listen() {
+        if (!reading()) return;
         updateArticle(false);
         if (articleUrl == null || !voice.button.isShown()) return;
         closeSearch();
@@ -308,7 +353,7 @@ public class ZimActivity extends WebReaderActivity {
         VoicePlayer.Request request = voice.begin(R.string.voice_no_text);
         VoiceArticle article = new VoiceArticle(web, spokenUrl, request);
         request.onStop(() -> {
-            article.close();
+            if (web != null) article.close();
             spokenUrl = null;
         });
         article.load();
@@ -316,13 +361,16 @@ public class ZimActivity extends WebReaderActivity {
 
     // Keep the potentially large WebView history out of the activity's Binder transaction.
     @Override public Object onRetainNonConfigurationInstance() {
-        Bundle history = new Bundle();
-        return web != null && web.saveState(history) != null ? history : null;
+        if (web == null) return history;
+        Bundle state = new Bundle();
+        return web.saveState(state) != null ? state : null;
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
+        if (restored != null) state.putAll(restored); // Recreated again while still opening.
         super.onSaveInstanceState(state);
         if (web == null) return;
+        state.putString("bookId", source.id);
         state.putString("article", web.getUrl());
         state.putString("draft", query.getText().toString());
         state.putBoolean("searchOpen", searchBar.getVisibility() == View.VISIBLE);
@@ -343,7 +391,7 @@ public class ZimActivity extends WebReaderActivity {
 
     private void search(String text, int scrollY) {
         hideResults();
-        if (text.trim().isEmpty() || client == null || worker.isShutdown()) return;
+        if (text.trim().isEmpty() || !reading() || worker.isShutdown()) return;
         submittedQuery = text;
         query.clearFocus();
         InputMethodManager keyboard = getSystemService(InputMethodManager.class);
@@ -376,7 +424,7 @@ public class ZimActivity extends WebReaderActivity {
 
     /** Resolve the same local entry for both the toolbar and Continue reading, including captured queries. */
     private void updateArticle(boolean remember) {
-        if (archiveFile == null || web == null) return;
+        if (!reading()) return;
         articleUrl = web.getUrl();
         Uri url = Uri.parse(articleUrl == null ? "" : articleUrl);
         String entry = null;
@@ -391,16 +439,16 @@ public class ZimActivity extends WebReaderActivity {
         }
         String title = web.getTitle();
         if (title == null || title.trim().isEmpty()) title = entry;
-        String archive = ModuleActivity.displayName(archiveFile);
-        bookmark.show(Bookmark.of(archivePath, entry, Bookmark.ARTICLE, title, archive));
+        String archive = getTitle().toString();
+        bookmark.show(Bookmark.of(source.id, entry, Bookmark.ARTICLE, title, archive));
         if (remember) {
-            ReadingHistory.record(this, archiveFile.getAbsolutePath(), archive, entry, title.trim());
+            ReadingHistory.record(this, source.file.getAbsolutePath(), archive, entry, title.trim());
             refreshHighlights();
         }
     }
 
     private boolean stillReading(String url, Bookmark target) {
-        return web != null && !isFinishing() && !isDestroyed() && url.equals(web.getUrl()) && bookmark.target() == target;
+        return reading() && url != null && url.equals(web.getUrl()) && bookmark.target() == target;
     }
 
     private void highlightSelection(ActionMode mode, String url, Bookmark target) {
@@ -425,7 +473,7 @@ public class ZimActivity extends WebReaderActivity {
     }
 
     private void refreshHighlights() {
-        if (web == null || articleUrl == null || !articleUrl.equals(web.getUrl())) return;
+        if (!reading() || articleUrl == null || !articleUrl.equals(web.getUrl())) return;
         Bookmark target = bookmark.target();
         if (target != null) web.evaluateJavascript(
                 ZimHighlights.paint(articleUrl, Bookmarks.highlights(this, target)), null);
@@ -438,6 +486,7 @@ public class ZimActivity extends WebReaderActivity {
         result.setGravity(Gravity.CENTER_VERTICAL);
         result.setPadding(ui.dp(4), ui.dp(14), ui.dp(4), ui.dp(14));
         if (path != null) ui.clickable(result, ui.card, 8, v -> {
+            if (!reading()) return;
             closeSearch();
             // A result can itself be a PDF (some archives index their attachments). The WebView can't show one,
             // so hand it to the PDF viewer as a tapped link inside a page would be.
@@ -447,57 +496,48 @@ public class ZimActivity extends WebReaderActivity {
         results.addView(result);
     }
 
-    /** Copies a PDF out of the archive to the cache (on the worker thread) and opens it in the PDF viewer. */
     private void openPdf(String path) {
-        if (client == null || openingPdf || worker.isShutdown()) return;
+        if (!reading() || worker.isShutdown()) return;
         voice.stop();
-        openingPdf = true;
-        worker.execute(() -> {
+        attachments.start(request -> {
             try {
-                Intent pdf = client.read(a -> copyPdf(this, a, archiveFile, path), null);
-                runOnUiThread(() -> {
-                    openingPdf = false;
-                    if (pdf != null && !isFinishing() && !isDestroyed()) openReader(pdf);
-                });
+                LibraryEngine engine = LibraryEngine.get(this);
+                if (!source.stillCurrent(engine.packDir(), engine::readableBook)) {
+                    unavailable(request, R.string.catalog_missing);
+                    return;
+                }
+                Intent pdf = client.read(a -> copyPdf(this, a, source.file, path), null);
+                if (pdf != null) request.post(() -> openReader(pdf));
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    openingPdf = false;
-                    if (!isFinishing() && !isDestroyed()) Toast.makeText(this, getString(R.string.pdf_open_error, e.getMessage()), Toast.LENGTH_LONG).show();
-                });
+                request.post(() -> Toast.makeText(this, getString(R.string.pdf_open_error, e.getMessage()),
+                        Toast.LENGTH_LONG).show());
             }
         });
     }
 
-    /** Also used when reopening a bookmark after the cache has been cleared. Call on a worker. */
+    /** Also used by bookmarks and study cards. Call on a worker while the archive is open. */
     static Intent copyPdf(Context context, Archive archive, File file, String entry) throws Exception {
-        if (!ZimWebClient.isPdf(archive, entry)) return null;
-        String source = Bookmark.relative(LibraryEngine.get(context).packDir(), file);
-        File dir = new File(context.getCacheDir(), "zim-pdf");
-        dir.mkdirs();
-        File out = new File(dir, Bookmark.cacheName(source == null ? file.getAbsolutePath() : source, entry));
-        File tmp = File.createTempFile("zim-pdf-", ".tmp", dir);
-        try {
-            try (InputStream data = ZimEntryData.open(archive.getEntryByPath(entry).getItem(true))) {
-                Files.copy(data, tmp.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-            Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            tmp.delete();
-        }
-        return new Intent(context, PdfActivity.class).putExtra("path", out.getAbsolutePath())
+        LibraryEngine engine = LibraryEngine.get(context);
+        String source = Bookmark.relative(engine.packDir(), file);
+        if (source == null ? !BuildConfig.DEBUG : !file.equals(engine.readableBook(source))) return null;
+        if (!archive.hasEntryByPath(entry)) return null;
+        Item item = archive.getEntryByPath(entry).getItem(true);
+        if (!item.getMimetype().startsWith("application/pdf")) return null;
+        AttachmentCache cache = new AttachmentCache(context.getCacheDir());
+        File out = cache.file(source == null ? file.getAbsolutePath() : source, entry);
+        byte[] digest = cache.prepare(out, file, item.getSize(), () -> ZimEntryData.open(item));
+        Intent pdf = new Intent(context, PdfActivity.class).putExtra("path", out.getAbsolutePath())
                 .putExtra("pdfArchive", source).putExtra("pdfEntry", entry)
+                .putExtra("pdfDigest", digest)
                 .putExtra("pdfArchiveTitle", ModuleActivity.displayName(file));
-    }
-
-    /** Removes PDF copies older than a day, so the cache doesn't keep every PDF ever opened from an archive. */
-    private void removeOldPdfCopies() {
-        File[] copies = new File(getCacheDir(), "zim-pdf").listFiles();
-        if (copies == null) return;
-        long cutoff = System.currentTimeMillis() - PDF_COPY_MAX_AGE_MS;
-        for (File f : copies) if (f.isFile() && f.lastModified() < cutoff && !f.delete()) android.util.Log.w("EstudelyArk", "could not remove " + f);
+        if (BuildConfig.DEBUG && source == null) pdf.putExtra("pdfStandalone", file.getAbsolutePath());
+        return pdf;
     }
 
     @Override protected void onPause() {
+        opening.cancel();
+        if (source == null) worker.execute(this::closeArchive);
+        attachments.cancel(); // Invalidate even an already-posted result before a later resume.
         if (voice != null) voice.pause();
         super.onPause();
     }
@@ -505,17 +545,22 @@ public class ZimActivity extends WebReaderActivity {
     @Override protected void onDestroy() {
         if (sizeDialog != null) sizeDialog.dismiss();
         if (voice != null) voice.stop();
+        opening.cancel();
         searches.cancel();
-        worker.shutdownNow();
+        attachments.cancel();
         if (client != null) {
             client.onPageFinished = null;
             client.onPdf = null;
         }
         super.onDestroy();
-        // The archive held its file open and its caches in native memory for as long as the app ran. Free it once
-        // any search or page request still reading it has finished; that can take a moment, so not on this thread.
-        ZimWebClient closing = client;
-        if (closing != null) new Thread(closing::close, "zim-close").start();
+        // An immediate Back can race native open. Queue disposal behind it, even if no UI was bound.
+        worker.execute(this::closeArchive);
+        worker.shutdown();
+    }
+
+    private void closeArchive() {
+        if (opened != null) opened.close();
+        opened = null;
     }
 
     /** Android 8-12 path; Android 13+ back gestures go through BackCompat (OnBackInvokedCallback). */
@@ -528,6 +573,7 @@ public class ZimActivity extends WebReaderActivity {
     }
 
     private void setContentsOpen(boolean open) {
+        if (!reading()) return;
         if (open) closeSearch();
         contentsOpen = open;
         web.evaluateJavascript("window.arkToggleContents&&window.arkToggleContents(" + open + ")", null);
@@ -535,6 +581,7 @@ public class ZimActivity extends WebReaderActivity {
     }
 
     private void handleBack() {
+        if (!reading()) { finish(); return; }
         if (contentsOpen) { setContentsOpen(false); return; }
         if (searchBar.getVisibility() == View.VISIBLE) closeSearch();
         else if (web.canGoBack()) web.goBack();

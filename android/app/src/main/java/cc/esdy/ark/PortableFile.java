@@ -29,26 +29,49 @@ final class PortableFile {
     static final int MAX_BYTES = 8 << 20;
     private static final long MAGIC = 0x41524b2d44415441L; // ARK-DATA
     private static final int VERSION = 1, DIGEST = 32;
-    private static final int MARKS = 5000, LISTS = 512, MEMBERS = 50000, SETTINGS = 32, STUDY = 501;
+    static final int MARKS = 5000, LISTS = 512, MEMBERS = 50000;
+    private static final int SETTINGS = 32, STUDY = 501;
     private static final int FIELD = 64 << 10;
 
     private PortableFile() {}
 
+    /** Only a structurally valid snapshot that outgrew one file can be saved in parts. */
+    static final class TooLarge extends IOException {
+        final PortableData snapshot;
+        TooLarge(PortableData snapshot) { this.snapshot = snapshot; }
+    }
+
     static byte[] encode(PortableData data) throws IOException {
-        data.validate();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        MessageDigest digest = sha256();
-        writePayload(new DataOutputStream(new DigestOutputStream(bytes, digest)), data);
-        bytes.write(digest.digest());
+        write(data, bytes);
         return bytes.toByteArray();
     }
 
-    /** Check that the validated merge will still fit without allocating another file in RAM. */
-    static void checkSize(PortableData data) throws IOException {
-        writePayload(new DataOutputStream(new OutputStream() {
+    static void write(PortableData data, OutputStream destination) throws IOException {
+        data.validate();
+        MessageDigest digest = sha256();
+        try {
+            writePayload(new DataOutputStream(new DigestOutputStream(destination, digest)), data);
+        } catch (CapacityExceeded full) {
+            throw new TooLarge(data);
+        }
+        destination.write(digest.digest());
+    }
+
+    /** Exact v1 size, including the checksum, without allocating another file in RAM. */
+    static int checkSize(PortableData data) throws IOException {
+        DataOutputStream out = new DataOutputStream(new OutputStream() {
             @Override public void write(int b) {}
             @Override public void write(byte[] bytes, int offset, int length) {}
-        }), data);
+        });
+        writePayload(out, data);
+        return out.size() + DIGEST;
+    }
+
+    private static final class CapacityExceeded extends IOException {}
+
+    private static void capacity(boolean fits) throws IOException {
+        if (!fits) throw new CapacityExceeded();
     }
 
     private static void writePayload(DataOutputStream out, PortableData data) throws IOException {
@@ -73,7 +96,7 @@ final class PortableFile {
         }
         writeMap(out, data.settings, SETTINGS);
         writeMap(out, data.study, STUDY);
-        require(out.size() <= MAX_BYTES - DIGEST);
+        capacity(out.size() <= MAX_BYTES - DIGEST);
     }
 
     static PortableData read(InputStream source) throws IOException {
@@ -107,7 +130,7 @@ final class PortableFile {
     }
 
     private static void writeMap(DataOutputStream out, Map<String, String> rows, int max) throws IOException {
-        require(rows.size() <= max);
+        capacity(rows.size() <= max);
         out.writeInt(rows.size());
         for (Map.Entry<String, String> row : rows.entrySet()) {
             write(out, row.getKey());
@@ -122,13 +145,13 @@ final class PortableFile {
 
     private static void writeSets(DataOutputStream out, Map<String, Set<String>> groups, int max, int groupMax)
             throws IOException {
-        require(groups.size() <= max);
+        capacity(groups.size() <= max);
         out.writeInt(groups.size());
         int remaining = MEMBERS;
         for (Map.Entry<String, Set<String>> row : groups.entrySet()) {
             write(out, row.getKey());
             int size = row.getValue().size();
-            require(size <= groupMax && size <= remaining);
+            capacity(size <= groupMax && size <= remaining);
             remaining -= size;
             out.writeInt(size);
             for (String value : row.getValue()) write(out, value);
@@ -164,7 +187,8 @@ final class PortableFile {
     private static void write(DataOutputStream out, String value) throws IOException {
         require(value.length() <= FIELD);
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        require(bytes.length <= FIELD && out.size() + 4 + bytes.length <= MAX_BYTES - DIGEST);
+        require(bytes.length <= FIELD);
+        capacity(out.size() + 4 + bytes.length <= MAX_BYTES - DIGEST);
         require(value.equals(new String(bytes, StandardCharsets.UTF_8))); // Reject unpaired surrogates.
         out.writeInt(bytes.length);
         out.write(bytes);

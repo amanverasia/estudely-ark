@@ -21,7 +21,7 @@ final class ReadinessSnapshot {
     final Readiness files;
     final boolean available, missingCard, manifestValid, sharing, seeding, importing, checking, busy, apkOnly;
     final LocalDate tileBuild;
-    final long lastFullCheck, asOf, phonePartials;
+    final long lastFullCheck, asOf, phonePartials, stages;
     long remaining;
     int paused, failed;
 
@@ -58,15 +58,16 @@ final class ReadinessSnapshot {
         checking = engine.isRechecking();
         busy = checking || importing || sharing || seeding || library.running || engine.isRunning();
         phonePartials = available && !importing ? PackImport.partialBytes(pack) : 0;
+        stages = available && !importing ? engine.stageBytes() : 0;
         lastFullCheck = prefs.getLong("lastFullCheck", 0);
         asOf = System.currentTimeMillis();
     }
 
-    boolean canVerify() { return available && library.hasSaved() && !busy; }
+    boolean canVerify() { return available && library.canRecheck && !library.cleanupDeferred && !busy; }
 
     boolean canShare() {
         boolean contents = manifestValid && files.shareableItems() > 0 && files.missingFiles == 0;
-        return sharing || (available && !busy && (apkOnly || contents));
+        return sharing || (available && !library.cleanupDeferred && !busy && (apkOnly || contents));
     }
 
     /** Only the small signed list is authenticated here; checking every content hash is opt-in. */

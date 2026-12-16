@@ -141,6 +141,27 @@ public class EditionUpgradeTest {
         assertEquals(List.of("commit"), events);
     }
 
+    @Test public void aSignedDriveWithoutWholeSubjectsCanBeComparedForBooksButNotHalfAMap() throws Exception {
+        String tiles = MAP + "/india.pmtiles";
+        target.add(tiles, "tiles").add(MAP + "/index.html", "viewer");
+        signer.sign(target);
+        Folder partial = new Folder().add(SAME, "guide").add(RENAMED, "pages").add(tiles, "tiles");
+        partial.data.put(LIST, target.data.get(LIST));
+        partial.data.put(SIG, target.data.get(SIG));
+        Map<String, Long> index = target.index();
+        ModuleCatalog catalog = ModuleCatalog.build(new ArrayList<>(index.keySet()), new ArrayList<>(index.values()));
+        PackImport.Manifest signed = PackImport.readAndVerify(partial, signer.pub);
+        PackImport.checkCompatible(signed, index);
+        List<PackImport.SubjectPlan> rows = PackImport.plan(signed, catalog, library.toFile(), partial, Set.of());
+        assertEquals(2, rows.size());
+        assertTrue(rows.stream().allMatch(p -> p.status == PackImport.Status.MISSING_ON_SOURCE));
+
+        EditionPlan reuse = signer.pin(target).compare(partial, target, index, () -> false);
+        assertEquals(Set.of(SAME, RENAMED), reuse.paths(catalog, Set.of(SAME, RENAMED)));
+        assertFalse(reuse.available(catalog.find(MAP)));
+        assertFalse(Files.exists(library)); // Comparing never chooses or installs anything.
+    }
+
     @Test public void bothSignaturesTargetDigestAndTorrentAreRequired() throws Exception {
         EditionPlan.Pin trusted = signer.pin(target);
         Map<String, Long> index = target.index();

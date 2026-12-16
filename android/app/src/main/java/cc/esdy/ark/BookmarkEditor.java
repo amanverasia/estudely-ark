@@ -11,10 +11,10 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -39,6 +39,7 @@ final class BookmarkEditor {
     }
 
     static AlertDialog nameList(Activity owner, ArkUi ui, String previous, Consumer<String> changed) {
+        Bookmarks.ListDraft draft = Bookmarks.listDraft(owner, previous);
         EditText name = field(ui, R.string.list_name, false);
         name.setText(previous);
         name.setSelectAllOnFocus(true);
@@ -51,15 +52,24 @@ final class BookmarkEditor {
         if (previous != null) {
             ui.add(content, ui.text(owner.getString(R.string.list_delete_hint), 13, ui.muted, false), 8);
             builder.setNeutralButton(R.string.list_delete, (d, w) -> {
-                Bookmarks.changeList(owner, previous, null);
+                if (Bookmarks.saveList(owner, draft, null) == Bookmarks.Change.CHANGED)
+                    Toast.makeText(owner, R.string.bookmark_changed, Toast.LENGTH_LONG).show();
                 changed.accept(null);
             });
         }
         AlertDialog dialog = builder.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String value = name.getText().toString().trim();
-            if (!Bookmarks.changeList(owner, previous, value)) {
-                name.setError(owner.getString(R.string.list_invalid));
+            Bookmarks.Change result = Bookmarks.saveList(owner, draft, value);
+            if (result == Bookmarks.Change.CHANGED) {
+                name.requestFocus();
+                name.setError(owner.getString(R.string.bookmark_changed));
+                changed.accept(null);
+                return;
+            }
+            if (result != Bookmarks.Change.SAVED) {
+                name.requestFocus();
+                name.setError(owner.getString(result.message));
                 return;
             }
             dialog.dismiss();
@@ -69,6 +79,7 @@ final class BookmarkEditor {
     }
 
     static AlertDialog edit(Activity owner, ArkUi ui, Bookmark mark, Runnable changed) {
+        Bookmarks.Draft draft = Bookmarks.draft(owner, mark);
         ScrollView scroll = new ScrollView(owner);
         scroll.setFocusableInTouchMode(true);
         LinearLayout content = ui.column();
@@ -83,15 +94,13 @@ final class BookmarkEditor {
         TextView label = ui.heading(owner.getString(R.string.bookmark_note), 14);
         ui.add(content, label, 16);
         EditText note = field(ui, R.string.bookmark_note_hint, true);
-        note.setText(Bookmarks.note(owner, mark));
+        note.setText(draft.note);
         label.setLabelFor(note.getId());
         content.addView(note);
 
-        Set<String> selected = new HashSet<>();
+        Set<String> selected = new HashSet<>(draft.selected);
         ui.add(content, ui.heading(owner.getString(R.string.reading_lists), 14), 16);
-        for (Map.Entry<String, Set<String>> list : Bookmarks.lists(owner).entrySet()) {
-            String name = list.getKey();
-            if (list.getValue().contains(mark.key())) selected.add(name);
+        for (String name : draft.names) {
             check(ui, content, name, selected.contains(name), checked -> {
                 if (checked) selected.add(name); else selected.remove(name);
             });
@@ -99,7 +108,7 @@ final class BookmarkEditor {
         EditText create = field(ui, R.string.list_add_new, false);
         content.addView(create);
         Set<String> removed = new HashSet<>();
-        List<Highlight> hits = Bookmarks.highlights(owner, mark);
+        List<Highlight> hits = Highlight.read(draft.hits);
         ui.add(content, ui.heading(owner.getString(R.string.highlights), 14), 16);
         ui.add(content, ui.text(owner.getString(hits.isEmpty() ? R.string.highlight_hint : R.string.highlight_keep),
                 13, ui.muted, false), 6);
@@ -112,10 +121,20 @@ final class BookmarkEditor {
         AlertDialog dialog = new AlertDialog.Builder(owner).setTitle(R.string.bookmark_details).setView(scroll)
                 .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.save, null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!Bookmarks.update(owner, mark, note.getText().toString(), selected,
-                    create.getText().toString().trim(), removed)) {
-                create.requestFocus();
-                create.setError(owner.getString(R.string.list_invalid));
+            Bookmarks.Change result = Bookmarks.save(owner, draft, note.getText().toString(), selected,
+                    create.getText().toString().trim(), removed);
+            if (result == Bookmarks.Change.CHANGED) {
+                // Keep the draft open so the user can copy their text before reopening.
+                note.requestFocus();
+                note.setError(owner.getString(R.string.bookmark_changed));
+                changed.run();
+                return;
+            }
+            if (result != Bookmarks.Change.SAVED) {
+                EditText field = result == Bookmarks.Change.INVALID || result == Bookmarks.Change.LISTS_FULL
+                        || result == Bookmarks.Change.MEMBERS_FULL ? create : note;
+                field.requestFocus();
+                field.setError(owner.getString(result.message));
                 return;
             }
             dialog.dismiss();

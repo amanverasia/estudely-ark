@@ -35,14 +35,19 @@ final class TorrentWork {
         if (stopSeed != null) stopSeed.countDown();
     }
 
-    synchronized void download(Runnable job) {
+    void download(Runnable job) { download(job, () -> {}); }
+
+    /** Reconcile deferred jobs only after the last download has released its reservation. */
+    synchronized void download(Runnable job, Runnable idle) {
         stopSeeding();
         downloads++;
         worker.execute(() -> {
             try {
                 job.run();
             } finally {
-                synchronized (TorrentWork.this) { downloads--; }
+                boolean last;
+                synchronized (TorrentWork.this) { last = --downloads == 0; }
+                if (last) idle.run();
             }
         });
     }
